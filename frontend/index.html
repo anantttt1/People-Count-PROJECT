@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Smart Vision AI - Real-time people counter</title>
+  <meta name="description" content="Count people with any camera: YOLO26 person detection, ByteTrack tracking and entry/exit counting on a line you draw. No faces, no recordings.">
+  <link rel="icon" href="/static/img/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/SpaceGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/landing.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand" href="/" aria-current="page"><img src="/static/img/mark.svg" alt=""><span>Smart Vision AI</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="/dashboard">Live counter</a>
+    <a href="/analytics">Analytics</a>
+    <a href="/privacy">Privacy</a>
+  </nav>
+  <div class="topbar-end">
+    <div class="status-row" aria-label="System status">
+      <span class="status" id="st-model" data-tone="busy">AI model <b>Checking</b></span>
+    </div>
+    <a class="btn btn-primary btn-sm" href="/dashboard">Open live counter</a>
+  </div>
+</header>
+
+<main class="landing" id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <h1 id="hero-title">Know how many people are inside, right now.</h1>
+      <p class="lede">Smart Vision AI turns a camera into an entry counter. YOLO26 finds every person in the frame, ByteTrack follows each one, and a line you draw counts who comes in and who goes out.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="/dashboard">Start counting</a>
+        <a class="btn" href="/analytics">View analytics</a>
+      </div>
+      <p class="hero-note">The camera starts only after you allow it. Frames are analysed in memory and thrown away. No faces, no identities, no recordings.</p>
+    </div>
+
+    <svg class="scene" viewBox="0 0 600 420" role="img" aria-labelledby="scene-title">
+      <title id="scene-title">Illustration: a person walks through a doorway and crosses an orange counting line. A green box with a tracking number follows them.</title>
+      <g class="floor">
+        <line x1="0" y1="250" x2="600" y2="250"/>
+        <line x1="0" y1="300" x2="600" y2="300"/>
+        <line x1="0" y1="358" x2="600" y2="358"/>
+        <line x1="225" y1="220" x2="40" y2="420"/>
+        <line x1="375" y1="220" x2="560" y2="420"/>
+        <line x1="300" y1="220" x2="300" y2="420"/>
+        <line x1="262" y1="220" x2="170" y2="420"/>
+        <line x1="338" y1="220" x2="430" y2="420"/>
+      </g>
+      <rect class="door" x="225" y="30" width="150" height="190" rx="4"/>
+
+      <!-- a person already inside, standing still -->
+      <g transform="translate(118 318) scale(0.78)">
+        <circle class="person-far" cx="0" cy="-48" r="13"/>
+        <path class="person-far" d="M-22-28Q0-36 22-28L26 20H14L12 58H2L0 26-2 58H-12L-14 20H-26Z"/>
+        <rect class="box" x="-34" y="-68" width="68" height="132" rx="2"/>
+        <rect class="tag" x="-35" y="-90" width="38" height="22"/>
+        <text class="tag-text" x="-30" y="-74">#2</text>
+      </g>
+
+      <line class="count-line-glow" x1="70" y1="280" x2="530" y2="280"/>
+      <line class="count-line" x1="70" y1="280" x2="530" y2="280"/>
+      <circle class="handle" cx="70" cy="280" r="9"/>
+      <circle class="handle" cx="530" cy="280" r="9"/>
+
+      <path class="arrow-out" d="M478 268V236h-6l10-14 10 14h-6v32z"/>
+      <text class="lbl" x="470" y="212">Out</text>
+      <path class="arrow" d="M478 292v32h-6l10 14 10-14h-6v-32z"/>
+      <text class="lbl lbl-in" x="474" y="362">In</text>
+
+      <!-- the walker: detected, tracked and counted as they cross -->
+      <g class="walker">
+        <g transform="translate(300 255)">
+          <circle class="person" cx="0" cy="-48" r="13"/>
+          <path class="person" d="M-22-28Q0-36 22-28L26 20H14L12 58H2L0 26-2 58H-12L-14 20H-26Z"/>
+          <rect class="box" x="-34" y="-68" width="68" height="132" rx="2"/>
+          <rect class="tag" x="-35" y="-90" width="38" height="22"/>
+          <text class="tag-text" x="-30" y="-74">#1</text>
+        </g>
+      </g>
+    </svg>
+  </section>
+
+  <section class="section" aria-labelledby="how-title">
+    <h2 id="how-title">Three steps, one number you can trust</h2>
+    <p class="intro">Point a camera at a doorway, draw a line across it, and the counter keeps track of how many people are inside.</p>
+    <ol class="steps">
+      <li>
+        <h3>Allow the camera</h3>
+        <p>Use a laptop webcam, a USB camera or your phone's front or back camera. The browser asks first, and you can stop or pause at any time.</p>
+      </li>
+      <li>
+        <h3>Draw the counting line</h3>
+        <p>Drag the orange line across the entrance. The arrows show which way counts as in. Each person gets a temporary number, so nobody is counted twice.</p>
+      </li>
+      <li>
+        <h3>Watch it count</h3>
+        <p>Entries, exits and the current occupancy update live. Hourly, daily and weekly traffic, peak hours and session history build up in Analytics.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="section" aria-labelledby="engine-title">
+    <h2 id="engine-title">What runs under the hood</h2>
+    <p class="intro">Real detection on every frame the server receives. If the AI model can't load, the app says so instead of showing made-up numbers.</p>
+    <div class="engine">
+      <div>
+        <h3><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>Person detection</h3>
+        <p>Ultralytics <code>YOLO26n</code> (with <code>YOLO11n</code> as fallback) runs through ONNX Runtime and keeps only the <em>person</em> class. Each frame is resized to 640&nbsp;px. The confidence and overlap thresholds are adjustable.</p>
+      </div>
+      <div>
+        <h3><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12c3-1 4-8 7-8s3 5 5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Multi-person tracking</h3>
+        <p>A ByteTrack tracker with a Kalman filter matches people from frame to frame. It keeps low-confidence detections, so someone who is partly hidden keeps the same ID.</p>
+      </div>
+      <div>
+        <h3><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 9h13M8 3v4M6 5.5 8 7.5l2-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Entry and exit counting</h3>
+        <p>A crossing counts only when a tracked person's stable side of the line flips within the drawn segment. A dead zone around the line stops someone who sways on it from being counted again. Occupancy is <code>entries − exits</code>.</p>
+      </div>
+      <div>
+        <h3><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13V8M6 13V4M10 13V7M14 13V2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Analytics you can audit</h3>
+        <p>Every chart is computed from stored events in Supabase PostgreSQL (or a local SQLite file). Export events, sessions and daily totals as CSV.</p>
+      </div>
+    </div>
+    <div class="limits">
+      <h3>Know the limits</h3>
+      <p>Camera-based counting is accurate in good conditions, but no detector is perfect:</p>
+      <ul>
+        <li>In dense crowds people hide each other, so some may be missed or merged into one box.</li>
+        <li>Someone fully hidden for longer than the "remember" time comes back with a new ID. If that happens right on the line, a crossing can be missed.</li>
+        <li>Low light, strong backlight, motion blur and very small or distant people reduce accuracy.</li>
+        <li>A camera looking down on the doorway, with the line across the floor, works much better than a side view.</li>
+        <li>Occupancy assumes the area was empty when counting started. Check it against a manual count now and then.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="privacy-title">
+    <h2 id="privacy-title">Built to count people, not to identify them</h2>
+    <div class="privacy-points">
+      <div>
+        <h3>No faces, no identities</h3>
+        <p>There is no face recognition and no face database. Track numbers live only in memory for the current session.</p>
+      </div>
+      <div>
+        <h3>No recordings</h3>
+        <p>Each frame is decoded in memory, analysed, then discarded. Video is never written to disk or sent to a cloud AI service.</p>
+      </div>
+      <div>
+        <h3>Only numbers are stored</h3>
+        <p>Counts, timestamps, settings and a coarse 32 × 18 heatmap grid. Secrets stay on the server. <a href="/privacy">Read the privacy notice</a>.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <span>Smart Vision AI · real-time people counter</span>
+  <span><a href="/privacy">Privacy notice</a> · <a href="/dashboard">Live counter</a> · <a href="/analytics">Analytics</a></span>
+</footer>
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Analytics - Smart Vision AI</title>
+  <meta name="description" content="Hourly, daily and weekly people traffic, peak hours, session history and CSV export.">
+  <link rel="icon" href="/static/img/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/SpaceGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/JetBrainsMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/vendor/chart.umd.min.js" defer></script>
+  <script type="module" src="/static/js/analytics.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to analytics</a>
+
+<header class="topbar">
+  <a class="brand" href="/"><img src="/static/img/mark.svg" alt=""><span>Smart Vision AI</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="/dashboard">Live counter</a>
+    <a href="/analytics" aria-current="page">Analytics</a>
+    <a href="/privacy">Privacy</a>
+  </nav>
+  <div class="topbar-end">
+    <div class="status-row" aria-label="System status">
+      <span class="status" id="st-live" data-tone="idle">Live sessions <b>–</b></span>
+      <span class="status" id="st-db" data-tone="busy">Database <b>Checking</b></span>
+    </div>
+    <button class="btn btn-ghost btn-sm" id="logout" type="button" hidden>Sign out</button>
+  </div>
+</header>
+
+<main class="app" id="main">
+  <div class="page-head">
+    <div>
+      <h1>Analytics</h1>
+      <p>Every number is calculated from stored entry and exit events. Times are in <span id="tz-name">your time zone</span>.</p>
+    </div>
+    <div class="inline-controls">
+      <span class="faint" id="updated" aria-live="polite"></span>
+      <button class="btn btn-sm" id="btn-refresh" type="button">Refresh</button>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="today-title">
+    <h2 class="sr-only" id="today-title">Today</h2>
+    <dl class="today" id="today">
+      <div><dt>Entries today</dt><dd id="t-in">–</dd></div>
+      <div><dt>Exits today</dt><dd id="t-out">–</dd></div>
+      <div><dt>Most inside today</dt><dd id="t-max">–</dd></div>
+      <div><dt>Busiest hour</dt><dd id="t-peak">–</dd></div>
+      <div><dt>Capacity alerts</dt><dd id="t-alerts">–</dd></div>
+    </dl>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel" aria-labelledby="hourly-title">
+      <div class="panel-head">
+        <h2 id="hourly-title">Traffic by hour</h2>
+        <div class="inline-controls">
+          <label class="sr-only" for="hourly-date">Day</label>
+          <input class="input" type="date" id="hourly-date">
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="legend"><span><i></i>Entries</span><span><i class="out"></i>Exits</span></div>
+        <div class="chart-box tall">
+          <canvas id="hourly-chart" aria-label="Entries and exits per hour for the chosen day"></canvas>
+          <p class="chart-empty" id="hourly-empty" hidden>No line crossings on this day.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="daily-title">
+      <div class="panel-head">
+        <h2 id="daily-title">Daily</h2>
+        <div class="inline-controls">
+          <label class="sr-only" for="daily-range">Range</label>
+          <select class="select" id="daily-range">
+            <option value="7">Last 7 days</option>
+            <option value="14" selected>Last 14 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="legend"><span><i></i>Entries</span><span><i class="out"></i>Exits</span></div>
+        <div class="chart-box tall">
+          <canvas id="daily-chart" aria-label="Entries and exits per day"></canvas>
+          <p class="chart-empty" id="daily-empty" hidden>No line crossings in this period.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="weekly-title">
+      <div class="panel-head">
+        <h2 id="weekly-title">Weekly</h2>
+        <div class="inline-controls">
+          <label class="sr-only" for="weekly-range">Range</label>
+          <select class="select" id="weekly-range">
+            <option value="4">Last 4 weeks</option>
+            <option value="8" selected>Last 8 weeks</option>
+            <option value="26">Last 26 weeks</option>
+            <option value="52">Last 52 weeks</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="legend"><span><i></i>Entries</span><span><i class="out"></i>Exits</span><span class="faint">Weeks start on Monday</span></div>
+        <div class="chart-box tall">
+          <canvas id="weekly-chart" aria-label="Entries and exits per week"></canvas>
+          <p class="chart-empty" id="weekly-empty" hidden>No line crossings in this period.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="peak-title">
+      <div class="panel-head">
+        <h2 id="peak-title">Peak hours</h2>
+        <div class="inline-controls">
+          <label class="sr-only" for="peak-range">Range</label>
+          <select class="select" id="peak-range">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p class="help" id="peak-caption">Crossings (entries + exits) per hour of the day. Darker means busier.</p>
+        <div class="peak-strip" id="peak-strip" role="img" aria-label="Traffic by hour of day"></div>
+        <div class="peak-axis" id="peak-axis" aria-hidden="true"></div>
+        <ol class="peak-list" id="peak-list"></ol>
+        <p class="feed-empty" id="peak-empty" hidden>No line crossings in this period.</p>
+      </div>
+    </section>
+
+    <section class="panel span-2" aria-labelledby="sessions-title">
+      <div class="panel-head">
+        <h2 id="sessions-title">Session history</h2>
+        <span class="faint">Select a session for details</span>
+      </div>
+      <div class="panel-body table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Location</th>
+              <th scope="col">Started</th>
+              <th scope="col">Duration</th>
+              <th scope="col" class="num">Entries</th>
+              <th scope="col" class="num">Exits</th>
+              <th scope="col" class="num">Most inside</th>
+              <th scope="col" class="num">Most in view</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody id="sessions-body"></tbody>
+        </table>
+        <p class="feed-empty" id="sessions-empty" hidden>No sessions yet. Start one on the <a href="/dashboard">Live counter</a> page.</p>
+      </div>
+      <div class="pager">
+        <span id="sessions-range"></span>
+        <span class="inline-controls">
+          <button class="btn btn-sm" id="sessions-prev" type="button" disabled>Newer</button>
+          <button class="btn btn-sm" id="sessions-next" type="button" disabled>Older</button>
+        </span>
+      </div>
+    </section>
+
+    <section class="panel span-2" id="detail" aria-labelledby="detail-title" hidden>
+      <div class="panel-head">
+        <h2 id="detail-title">Session</h2>
+        <div class="inline-controls">
+          <button class="btn btn-danger btn-sm" id="detail-delete" type="button">Delete session</button>
+          <button class="btn btn-ghost btn-sm" id="detail-close" type="button">Close</button>
+        </div>
+      </div>
+      <div class="panel-body detail-grid">
+        <div>
+          <canvas class="heatmap-canvas" id="detail-heatmap" aria-label="Heatmap of where people were detected, with the counting line"></canvas>
+          <p class="help" id="detail-heatmap-caption">Where people were detected during the session. Brighter means more time spent there. The orange line is the counting line.</p>
+        </div>
+        <div>
+          <dl class="kv" id="detail-kv"></dl>
+          <div class="legend" id="detail-legend"><span><i class="occ"></i>Occupancy</span><span><i></i>Most in view</span></div>
+          <div class="chart-box">
+            <canvas id="detail-chart" aria-label="Occupancy and people in view during the session"></canvas>
+            <p class="chart-empty" id="detail-empty" hidden>No snapshots yet. They are saved every 30 seconds while a session runs.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="log-title">
+      <div class="panel-head"><h2 id="log-title">Event log</h2><span class="faint">Latest 50</span></div>
+      <ul class="feed" id="log"></ul>
+      <p class="feed-empty" id="log-empty" hidden>No events recorded yet.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="export-title">
+      <div class="panel-head"><h2 id="export-title">Export CSV</h2></div>
+      <div class="panel-body">
+        <div class="export-row">
+          <label class="field"><span>From</span><input class="input" type="date" id="ex-start"></label>
+          <label class="field"><span>To</span><input class="input" type="date" id="ex-end"></label>
+          <button class="btn btn-primary" id="ex-events" type="button">Events</button>
+        </div>
+        <p class="help">Every entry, exit and capacity alert in the date range, with local and UTC times. Up to 366 days.</p>
+        <div class="export-row">
+          <button class="btn" id="ex-sessions" type="button">All sessions</button>
+          <button class="btn" id="ex-daily" type="button">Daily totals (last 30 days)</button>
+        </div>
+        <p class="form-error" id="ex-error" role="alert"></p>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <div class="dialog-body"><h2 id="confirm-title"></h2><p></p></div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" value="cancel" data-cancel>Cancel</button>
+      <button class="btn btn-primary" value="confirm" data-confirm>Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="login-dialog" aria-labelledby="login-title">
+  <form>
+    <div class="dialog-body">
+      <h2 id="login-title">Enter the access token</h2>
+      <p>This counter is protected. Ask the person who set it up for the access token.</p>
+      <label class="field"><span>Access token</span><input class="input" type="password" name="token" required maxlength="512" autocomplete="current-password"></label>
+      <p class="form-error" role="alert"></p>
+    </div>
+    <div class="dialog-actions"><button class="btn btn-primary" type="submit">Sign in</button></div>
+  </form>
+</dialog>
+</body>
+</html>

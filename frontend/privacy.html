@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Privacy notice - Smart Vision AI</title>
+  <meta name="description" content="How Smart Vision AI uses the camera, what it stores and what it never collects.">
+  <link rel="icon" href="/static/img/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <a class="brand" href="/"><img src="/static/img/mark.svg" alt=""><span>Smart Vision AI</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="/dashboard">Live counter</a>
+    <a href="/analytics">Analytics</a>
+    <a href="/privacy" aria-current="page">Privacy</a>
+  </nav>
+</header>
+
+<main class="prose" id="main">
+  <h1>Privacy notice</h1>
+  <p class="updated">Describes how this software handles camera data. The organisation that runs this app is responsible for using it lawfully.</p>
+
+  <h2>In short</h2>
+  <ul>
+    <li><strong>The camera starts only when you press Start</strong> and allow it in your browser. Stop turns it off.</li>
+    <li><strong>Video is never recorded.</strong> Each frame is analysed in memory and thrown away straight after.</li>
+    <li><strong>No face recognition and no identification.</strong> The AI looks for the shape of a person, nothing more.</li>
+    <li><strong>Only numbers are stored:</strong> counts, times, settings and a coarse heatmap grid.</li>
+  </ul>
+
+  <h2>How the camera is used</h2>
+  <p>When you press <strong>Start counting</strong>, the page asks your browser for camera access. Without your permission nothing happens. You can withdraw it at any time in the browser's site settings. While counting runs, your browser shows its usual camera-in-use indicator. <strong>Pause</strong> stops the analysis but keeps the camera on. <strong>Stop</strong> releases the camera.</p>
+  <p>The page takes a still frame from the camera, shrinks it to at most 640 pixels wide and sends it as a compressed JPEG over an encrypted WebSocket (when the site uses https) to the server running this app. It sends a new frame only after the previous one has been analysed.</p>
+
+  <h2>What happens to each frame</h2>
+  <p>The server decodes the frame in memory and runs a person-detection model (Ultralytics YOLO) on it. The model runs on the same server through ONNX Runtime. No cloud AI service is called. The result is a set of boxes around detected people. A tracker gives each box a temporary number such as #4 so the same person isn't counted twice. These numbers exist only in memory for the current session, aren't linked to anyone's identity, and are never stored.</p>
+  <p>Once the boxes are worked out, the frame is deleted. Frames are never written to disk, never logged and never sent to third parties. The browser gets back only the boxes and the counts.</p>
+
+  <h2>What is stored</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Data</th><th>Contents</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr><td>Sessions</td><td>The location name you type, start and end time, totals (entries, exits, maximum occupancy, most people in view), the settings used, the model name and a 32 × 18 grid of how often each area was occupied</td><td>Session history and the heatmap</td></tr>
+        <tr><td>Events</td><td>Entry, exit or capacity alert, with the time, occupancy afterwards and number of people in view</td><td>Hourly, daily and weekly analytics, CSV export</td></tr>
+        <tr><td>Snapshots</td><td>Every 30 seconds: average and maximum people in view, occupancy, processing speed</td><td>Occupancy-over-time chart</td></tr>
+        <tr><td>Settings</td><td>Default thresholds, line position and capacity limit</td><td>So new sessions start the same way</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Never stored: images, video, faces or face templates, body features, movement paths of individual people, track numbers, names or other identifiers of the people being counted.</p>
+
+  <h2>Where the data lives</h2>
+  <p>Data goes either to a local database file on the server or to the Supabase (PostgreSQL) project set up by whoever runs this app. In Supabase, Row Level Security is on and public access is revoked. Only this app's server can read or write, using a key kept in the server's environment. That key is never sent to the browser.</p>
+  <p>The page loads no third-party scripts, fonts, trackers or advertising. Everything is served by this app's own server, and the security policy blocks connections anywhere else.</p>
+
+  <h2>Access</h2>
+  <p>The operator can protect the app with an access token. After you sign in, the server sets a secure, HttpOnly session cookie. The token itself is never stored in your browser. Like most web servers, the app may keep standard technical logs (request times, paths and IP addresses) for security and troubleshooting. These logs never contain camera images.</p>
+
+  <h2>Keeping and deleting data</h2>
+  <p>Stored numbers are kept until they are deleted. In <a href="/analytics">Analytics</a> you can delete any session, which also deletes its events and snapshots. The operator can delete the database at any time.</p>
+
+  <h2>For the operator</h2>
+  <p>Counting without identifying anyone collects far less personal data than video surveillance, but local rules may still apply where the camera points: for example GDPR in the EU or the Digital Personal Data Protection Act in India. Tell people that counting is in use (for example with a sign at the entrance), point the camera only where it is needed, and keep the app behind HTTPS and an access token when it is reachable from a network.</p>
+</main>
+
+<footer class="footer">
+  <span>Smart Vision AI · real-time people counter</span>
+  <span><a href="/">Home</a> · <a href="/dashboard">Live counter</a> · <a href="/analytics">Analytics</a></span>
+</footer>
+</body>
+</html>

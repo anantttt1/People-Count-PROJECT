@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Live counter - Smart Vision AI</title>
+  <meta name="description" content="Live people counting with your camera: detections, entries, exits and occupancy.">
+  <link rel="icon" href="/static/img/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/SpaceGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/JetBrainsMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/vendor/chart.umd.min.js" defer></script>
+  <script type="module" src="/static/js/dashboard.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the counter</a>
+
+<header class="topbar">
+  <a class="brand" href="/"><img src="/static/img/mark.svg" alt=""><span>Smart Vision AI</span></a>
+  <nav class="nav" aria-label="Main">
+    <a href="/dashboard" aria-current="page">Live counter</a>
+    <a href="/analytics">Analytics</a>
+    <a href="/privacy">Privacy</a>
+  </nav>
+  <div class="topbar-end">
+    <div class="status-row" aria-label="System status">
+      <span class="status" id="st-camera" data-tone="idle">Camera <b>Off</b></span>
+      <span class="status" id="st-model" data-tone="busy">AI model <b>Checking</b></span>
+      <span class="status" id="st-link" data-tone="idle">Server <b>Not connected</b></span>
+      <span class="status" id="st-db" data-tone="busy">Database <b>Checking</b></span>
+    </div>
+    <button class="btn btn-ghost btn-sm" id="logout" type="button" hidden>Sign out</button>
+  </div>
+</header>
+
+<main class="app" id="main">
+  <div class="console">
+    <section class="console-main" aria-label="Camera and controls">
+      <div class="session-bar">
+        <label class="field">
+          <span>Location name</span>
+          <input class="input" id="session-name" maxlength="80" value="Main entrance" autocomplete="off">
+        </label>
+        <div class="actions">
+          <button class="btn btn-primary" id="btn-start" type="button">Start counting</button>
+          <button class="btn" id="btn-pause" type="button" disabled>Pause</button>
+          <button class="btn" id="btn-stop" type="button" disabled>Stop</button>
+          <button class="btn btn-ghost" id="btn-reset" type="button" disabled>Reset counters</button>
+        </div>
+        <p class="session-meta" id="session-meta" aria-live="polite">No session running</p>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="stage-frame" id="frame" hidden>
+          <video id="video" muted playsinline aria-label="Live camera preview"></video>
+          <canvas id="overlay" aria-label="Detections and counting line. Drag the line or its end points to move it."></canvas>
+        </div>
+        <div class="stage-empty" id="stage-empty">
+          <svg class="lens" viewBox="0 0 120 72" aria-hidden="true">
+            <rect x="1" y="1" width="118" height="70" rx="10" fill="none" stroke="#3d3d3d" stroke-width="2"/>
+            <rect x="44" y="12" width="32" height="40" rx="4" fill="none" stroke="#29C76F" stroke-width="2.5" stroke-dasharray="5 4"/>
+            <line x1="12" y1="46" x2="108" y2="46" stroke="#FF7518" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+          <h2 id="empty-title">Camera is off</h2>
+          <p id="empty-text">Start counting to allow the camera. Each frame is analysed in memory on this app's server and thrown away at once. Nothing is recorded.</p>
+          <button class="btn btn-primary" id="btn-start-empty" type="button">Allow camera and start</button>
+        </div>
+        <div class="stage-banner" id="banner" role="alert" hidden></div>
+        <p class="stage-hint" id="stage-hint" hidden>Drag the orange line or its ends to move it</p>
+      </div>
+
+      <div class="toolbar" role="toolbar" aria-label="Camera options">
+        <label class="sr-only" for="camera-select">Camera</label>
+        <select class="select" id="camera-select">
+          <option value="">Default camera</option>
+          <option value="facing:user">Front camera</option>
+          <option value="facing:environment">Back camera</option>
+        </select>
+        <button class="btn btn-sm" id="btn-switch" type="button" disabled>Switch camera</button>
+        <label class="sr-only" for="res-select">Resolution</label>
+        <select class="select" id="res-select">
+          <option value="640x480">640 × 480</option>
+          <option value="1280x720" selected>1280 × 720 (HD)</option>
+          <option value="1920x1080">1920 × 1080 (Full HD)</option>
+        </select>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="btn btn-sm" id="tg-boxes" type="button" aria-pressed="true">Boxes</button>
+        <button class="btn btn-sm" id="tg-heatmap" type="button" aria-pressed="false">Heatmap</button>
+        <button class="btn btn-sm" id="btn-swap" type="button">Swap in / out</button>
+        <span class="grow"></span>
+        <button class="btn btn-sm" id="btn-settings" type="button">Settings</button>
+      </div>
+
+      <div class="readouts" aria-live="off">
+        <span>Detection <b id="r-fps">–</b> fps</span>
+        <span>Camera <b id="r-camfps">–</b> fps</span>
+        <span>Inference <b id="r-inf">–</b> ms</span>
+        <span>Resolution <b id="r-res">–</b></span>
+        <span>Model <b id="r-model">–</b></span>
+      </div>
+    </section>
+
+    <aside class="console-rail" aria-label="Live counts">
+      <section class="panel occupancy-panel" id="occ-panel">
+        <div class="occupancy" id="occupancy" data-over="false">
+          <div class="occupancy-label"><span>Inside now</span><span class="faint">entries minus exits</span></div>
+          <div class="occupancy-value" id="occ" aria-live="polite">–</div>
+          <div class="meter" id="meter" aria-hidden="true"><i></i></div>
+          <p class="meter-caption" id="meter-caption">Capacity limit not set</p>
+        </div>
+        <dl class="stat-grid">
+          <div class="stat"><dt><i class="key key-in"></i>Entries</dt><dd id="s-in">–</dd></div>
+          <div class="stat"><dt><i class="key key-out"></i>Exits</dt><dd id="s-out">–</dd></div>
+          <div class="stat"><dt><i class="key key-live"></i>People in frame</dt><dd id="s-live">–</dd></div>
+          <div class="stat"><dt><i class="key"></i>Most inside</dt><dd id="s-max">–</dd></div>
+        </dl>
+        <div class="density"><span class="muted">Crowd density</span><span><span class="density-level" id="density-level">–</span> <span class="faint num" id="density-cov"></span></span></div>
+      </section>
+
+      <section class="panel" aria-labelledby="feed-title">
+        <div class="panel-head"><h2 id="feed-title">Activity</h2><span class="faint">Live and recent</span></div>
+        <ul class="feed" id="feed" aria-live="polite"></ul>
+        <p class="feed-empty" id="feed-empty">Entries, exits and capacity alerts show up here as they happen.</p>
+      </section>
+    </aside>
+  </div>
+
+  <!-- below the camera + live counts so phones see the numbers first -->
+  <section class="panel hourly-panel" aria-labelledby="hourly-title">
+    <div class="panel-head">
+      <h2 id="hourly-title">Today by hour</h2>
+      <div class="legend"><span><i></i>Entries</span><span><i class="out"></i>Exits</span><a href="/analytics" class="faint">Full analytics</a></div>
+    </div>
+    <div class="panel-body">
+      <div class="chart-box">
+        <canvas id="hourly-chart" aria-label="Entries and exits per hour today"></canvas>
+        <p class="chart-empty" id="hourly-empty" hidden>No line crossings recorded today yet.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog class="sheet" id="settings" aria-labelledby="settings-title">
+  <form id="settings-form" class="sheet-form">
+    <div class="sheet-head">
+      <h2 id="settings-title">Detection settings</h2>
+      <button class="btn btn-ghost btn-sm" type="button" data-close>Close</button>
+    </div>
+    <div class="sheet-body">
+      <fieldset>
+        <legend>Detection</legend>
+        <div class="range-row">
+          <div class="range-top"><label for="f-confidence">Confidence to count a person</label><output id="o-confidence"></output></div>
+          <input type="range" id="f-confidence" name="confidence" min="0.10" max="0.95" step="0.05">
+          <p class="help">Higher means fewer false detections but may miss people far away or in poor light.</p>
+        </div>
+        <div class="range-row">
+          <div class="range-top"><label for="f-low_confidence">Confidence to keep following</label><output id="o-low_confidence"></output></div>
+          <input type="range" id="f-low_confidence" name="low_confidence" min="0.05" max="0.90" step="0.05">
+          <p class="help">Weaker detections are used only to keep tracking people who are partly hidden. Must be lower than the value above.</p>
+        </div>
+        <div class="range-row">
+          <div class="range-top"><label for="f-iou">Overlap threshold (NMS IoU)</label><output id="o-iou"></output></div>
+          <input type="range" id="f-iou" name="iou" min="0.20" max="0.90" step="0.05">
+          <p class="help">Raise it if people standing close together merge into one box.</p>
+        </div>
+        <div class="range-row">
+          <div class="range-top"><label for="f-min_box_height">Ignore people smaller than</label><output id="o-min_box_height"></output></div>
+          <input type="range" id="f-min_box_height" name="min_box_height" min="0" max="0.5" step="0.01">
+          <p class="help">Share of the frame height. Filters out tiny far-away detections and reflections.</p>
+        </div>
+        <div class="range-row">
+          <div class="range-top"><label for="f-lost_track_seconds">Remember a hidden person for</label><output id="o-lost_track_seconds"></output></div>
+          <input type="range" id="f-lost_track_seconds" name="lost_track_seconds" min="0.3" max="10" step="0.1">
+          <p class="help">If someone is blocked from view for less than this, they keep the same ID and are not counted again.</p>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Counting</legend>
+        <div class="field">
+          <span class="field-label" id="anchor-label">Point that must cross the line</span>
+          <div class="seg" role="radiogroup" aria-labelledby="anchor-label">
+            <label><input type="radio" name="anchor" value="center"><span>Body centre</span></label>
+            <label><input type="radio" name="anchor" value="bottom"><span>Feet</span></label>
+          </div>
+          <p class="help">Feet work best with a line drawn on the floor, for example across a doorway seen from above.</p>
+        </div>
+        <label class="check"><input type="checkbox" name="invert_direction"> Swap entry and exit direction</label>
+        <div class="field">
+          <span>Capacity limit</span>
+          <input class="input" type="number" name="max_capacity" min="1" max="100000" step="1" inputmode="numeric">
+          <label class="check"><input type="checkbox" name="no_capacity"> No limit</label>
+          <p class="help">An alert shows when the number of people inside goes above this.</p>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Display and alerts</legend>
+        <label class="check"><input type="checkbox" name="show_confidence"> Show confidence on boxes</label>
+        <label class="check"><input type="checkbox" name="audio_alerts"> Play a sound when capacity is exceeded</label>
+      </fieldset>
+      <p class="form-error" id="settings-error" role="alert"></p>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn btn-primary" type="submit" id="set-apply">Apply</button>
+      <button class="btn" type="button" id="set-save">Save as default</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <div class="dialog-body"><h2 id="confirm-title"></h2><p></p></div>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" value="cancel" data-cancel>Cancel</button>
+      <button class="btn btn-primary" value="confirm" data-confirm>Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="login-dialog" aria-labelledby="login-title">
+  <form>
+    <div class="dialog-body">
+      <h2 id="login-title">Enter the access token</h2>
+      <p>This counter is protected. Ask the person who set it up for the access token.</p>
+      <label class="field"><span>Access token</span><input class="input" type="password" name="token" required maxlength="512" autocomplete="current-password"></label>
+      <p class="form-error" role="alert"></p>
+    </div>
+    <div class="dialog-actions"><button class="btn btn-primary" type="submit">Sign in</button></div>
+  </form>
+</dialog>
+</body>
+</html>

@@ -50,7 +50,8 @@ class LiveRegistry:
     def public(self) -> list[dict]:
         return [
             {"id": s.id, "name": s.name, "started_at": iso(s.started_at), "counts": s.counts(),
-             "fps": round(s.fps, 1), "paused": getattr(s, "paused", False)}
+             "fps": round(s.fps, 1), "paused": getattr(s, "paused", False),
+             "frames_processed": getattr(s, "frames", 0)}
             for s in list(self.sessions.values())
         ]
 
