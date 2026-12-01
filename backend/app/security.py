@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 import threading
 import time
@@ -38,25 +39,64 @@ def make_session_cookie(settings: Settings, now: float | None = None) -> tuple[s
     return f"{payload}.{_sign(settings.secret_key, payload)}", max_age
 
 
-def verify_session_cookie(settings: Settings, value: str | None, now: float | None = None) -> bool:
+def parse_session_cookie(settings: Settings, value: str | None, now: float | None = None) -> tuple[str, int] | None:
+    """Return (nonce, expires) for a correctly signed, unexpired cookie, else None."""
     if not value or len(value) > 256:
-        return False
+        return None
     try:
         version, expires, nonce, sig = value.split(".")
     except ValueError:
-        return False
-    if version != _COOKIE_VERSION:
-        return False
+        return None
+    if version != _COOKIE_VERSION or not nonce:
+        return None
     if not hmac.compare_digest(sig, _sign(settings.secret_key, f"{version}.{expires}.{nonce}")):
-        return False
+        return None
     try:
-        return int(expires) > (now or time.time())
+        exp = int(expires)
     except ValueError:
+        return None
+    return (nonce, exp) if exp > (now or time.time()) else None
+
+
+def verify_session_cookie(settings: Settings, value: str | None, now: float | None = None) -> bool:
+    return parse_session_cookie(settings, value, now) is not None
+
+
+class RevokedSessions:
+    """Cookies that were signed out before they expired.
+
+    Without this list a copied cookie would keep working after logout until it expires. The list
+    lives in memory: it is cleared on restart (rotate SECRET_KEY to end every session at once)
+    and is not shared between several server processes (run.py starts one).
+    """
+
+    def __init__(self, max_entries: int = 50_000) -> None:
+        self.max_entries = max_entries
+        self._items: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def revoke(self, nonce: str, expires: int, now: float | None = None) -> None:
+        now = now or time.time()
+        with self._lock:
+            for k in [k for k, exp in self._items.items() if exp <= now]:
+                del self._items[k]
+            if len(self._items) >= self.max_entries:  # bound memory: forget the soonest-expiring
+                for k in sorted(self._items, key=self._items.__getitem__)[: self.max_entries // 10]:
+                    del self._items[k]
+            self._items[nonce] = expires
+
+    def __contains__(self, nonce: str) -> bool:
+        with self._lock:
+            return nonce in self._items
+
+
+def is_authorized(settings: Settings, cookie_value: str | None, revoked: RevokedSessions | None = None) -> bool:
+    if not settings.auth_enabled:
+        return True
+    parsed = parse_session_cookie(settings, cookie_value)
+    if parsed is None:
         return False
-
-
-def is_authorized(settings: Settings, cookie_value: str | None) -> bool:
-    return (not settings.auth_enabled) or verify_session_cookie(settings, cookie_value)
+    return revoked is None or parsed[0] not in revoked
 
 
 def check_token(settings: Settings, token: str) -> bool:
@@ -129,18 +169,21 @@ def origin_allowed(settings: Settings, origin: str | None, host: str | None, sch
     return origin in {o.lower() for o in settings.allowed_origins}
 
 
+_HOST_RE = re.compile(r"^(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d{1,5})?$")
+
+
 def host_allowed(settings: Settings, host_header: str | None) -> bool:
-    """DNS-rebinding protection: only answer for configured host names."""
+    """DNS-rebinding protection: only answer for configured host names.
+
+    The Host header must be exactly ``name`` or ``name:port`` (``[v6addr]`` or ``[v6addr]:port``
+    for IPv6); anything else, e.g. ``[::1].attacker.example``, is rejected.
+    """
     if "*" in settings.allowed_hosts:
         return True
-    if not host_header:
+    if not host_header or len(host_header) > 255:
         return False
-    host = host_header.lower()
-    if host.startswith("["):  # IPv6 literal, e.g. [::1]:8000
-        name = host.split("]")[0] + "]"
-    else:
-        name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-    return name in settings.allowed_hosts
+    match = _HOST_RE.match(host_header.strip().lower())
+    return bool(match) and match.group(1) in settings.allowed_hosts
 
 
 # ----------------------------------------------------------------------------- headers
@@ -173,8 +216,12 @@ def security_headers(settings: Settings) -> dict[str, str]:
     return headers
 
 
-def client_key(peer_host: str | None, forwarded_for: str | None, trust_proxy: bool) -> str:
-    """Identify a client for rate limiting. X-Forwarded-For is trusted only behind a proxy."""
-    if trust_proxy and forwarded_for:
-        return forwarded_for.split(",")[0].strip()[:64]
+def client_key(peer_host: str | None) -> str:
+    """Identify a client for rate limiting.
+
+    X-Forwarded-For is deliberately NOT parsed here. With TRUST_PROXY=true, uvicorn's proxy
+    middleware (configured in run.py with FORWARDED_ALLOW_IPS) has already replaced the peer
+    address with the right-most address not added by a trusted proxy. The left-most entry,
+    which a naive parser would use, is written by the client and can be anything.
+    """
     return (peer_host or "unknown")[:64]

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +26,7 @@ from .schemas import DetectionSettings
 from .security import (
     COOKIE_NAME,
     LoginRateLimiter,
+    RevokedSessions,
     host_allowed,
     is_authorized,
     origin_allowed,
@@ -54,6 +56,7 @@ class AppState:
     service: ApiService
     registry: LiveRegistry
     limiter: LoginRateLimiter = field(default_factory=LoginRateLimiter)
+    revoked: RevokedSessions = field(default_factory=RevokedSessions)
     detector: Any = None
     detector_info: DetectorInfo = field(default_factory=DetectorInfo)
     storage_error: str | None = None
@@ -141,26 +144,36 @@ def create_app(
 
     headers = security_headers(settings)
 
+    def finish(response, path: str):
+        for k, v in headers.items():
+            response.headers.setdefault(k, v)
+        if path.startswith("/api/") or response.status_code >= 400:
+            response.headers.setdefault("Cache-Control", "no-store")
+        return response
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
         if not host_allowed(settings, request.headers.get("host")):
-            return JSONResponse({"detail": "Host not allowed"}, status_code=400)
+            return finish(JSONResponse({"detail": "Host not allowed"}, status_code=400), path)
         if path.startswith("/api/"):
             if request.method in ("POST", "PUT", "DELETE"):
                 origin = request.headers.get("origin")
                 if origin is None and request.headers.get("referer"):
                     origin = origin_of(request.headers["referer"])
                 if not origin_allowed(settings, origin, request.headers.get("host")):
-                    return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)
-            if path not in PUBLIC_API and not is_authorized(settings, request.cookies.get(COOKIE_NAME)):
-                return JSONResponse({"detail": "Login required"}, status_code=401)
-        response = await call_next(request)
-        for k, v in headers.items():
-            response.headers.setdefault(k, v)
-        if path.startswith("/api/"):
-            response.headers.setdefault("Cache-Control", "no-store")
-        return response
+                    return finish(JSONResponse({"detail": "Cross-site request blocked"}, status_code=403), path)
+            if path not in PUBLIC_API and not is_authorized(settings, request.cookies.get(COOKIE_NAME), state.revoked):
+                return finish(JSONResponse({"detail": "Login required"}, status_code=401), path)
+        return finish(await call_next(request), path)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError):
+        # FastAPI's default handler echoes the submitted value back; a NaN/Infinity value then
+        # cannot be serialised and turns a clean 422 into a 500. Report location + reason only.
+        errors = [{"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))}
+                  for e in exc.errors()]
+        return JSONResponse({"detail": errors}, status_code=422)
 
     @app.exception_handler(AnalyticsError)
     async def analytics_error(_: Request, exc: AnalyticsError):
@@ -190,7 +203,7 @@ def create_app(
             await websocket.close(code=1008)
             return
         await websocket.accept()
-        if not is_authorized(settings, websocket.cookies.get(COOKIE_NAME)):
+        if not is_authorized(settings, websocket.cookies.get(COOKIE_NAME), state.revoked):
             await websocket.send_text(json.dumps({"type": "error", "code": "auth_required", "message": "Login required"}))
             await websocket.close(code=4401)
             return

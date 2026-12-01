@@ -137,7 +137,14 @@ class PersistenceQueue:
                 continue
             kind, payload, n = self._next_group()
             try:
-                await asyncio.to_thread(self._apply, kind, payload)
+                try:
+                    await asyncio.to_thread(self._apply, kind, payload)
+                except RuntimeError as exc:
+                    if "shutdown" not in str(exc):
+                        raise
+                    # The loop's thread pool is already gone (process exiting): write inline
+                    # so the final session totals are not lost.
+                    self._apply(kind, payload)
             except StoreError as exc:
                 if not exc.retryable:
                     log.error("Dropping %s after permanent storage error: %s", kind, exc)

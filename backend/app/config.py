@@ -5,6 +5,7 @@ except the explicitly public fields returned by ``/api/config``.
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import secrets
@@ -67,12 +68,13 @@ class Settings:
     allowed_origins: tuple[str, ...] = ("http://localhost:8000", "http://127.0.0.1:8000")
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "[::1]")
     trust_proxy: bool = False
+    forwarded_allow_ips: str = "127.0.0.1,::1"
     ssl_certfile: str = ""
     ssl_keyfile: str = ""
 
     access_token: str = ""
     secret_key: str = field(default_factory=lambda: secrets.token_hex(32), repr=False)
-    cookie_samesite: Literal["strict", "lax", "none"] = "strict"
+    cookie_samesite: Literal["strict", "lax"] = "strict"
     session_ttl_hours: int = 12
 
     storage_backend: Literal["sqlite", "supabase"] = "sqlite"
@@ -103,14 +105,25 @@ class Settings:
 
     @property
     def cookie_secure(self) -> bool:
-        # Secure cookies need HTTPS; production must run behind HTTPS.
-        return self.is_production or self.cookie_samesite == "none"
+        # Secure cookies need HTTPS; production must run behind HTTPS. Over local http a browser
+        # would drop a Secure cookie, so it is only set when HTTPS is actually configured.
+        return self.is_production or bool(self.ssl_certfile)
+
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+def _weak(value: str, min_distinct: int) -> bool:
+    """True for values like 'aaaa...' or 'abababab...' that pass a length check but are guessable."""
+    return len(set(value)) < min_distinct
 
 
 def load_settings() -> Settings:
     """Build Settings from the environment, validating anything security-relevant."""
     _load_dotenv()
 
+    if os.getenv("APP_ENV") and not os.getenv("ENVIRONMENT"):
+        log.warning("APP_ENV is set but this app reads ENVIRONMENT; running as development")
     environment = _str("ENVIRONMENT", "development").lower()
     if environment not in {"development", "production"}:
         raise ConfigError("ENVIRONMENT must be 'development' or 'production'")
@@ -134,20 +147,51 @@ def load_settings() -> Settings:
     if bool(ssl_certfile) != bool(ssl_keyfile):
         raise ConfigError("Set both SSL_CERTFILE and SSL_KEYFILE (or neither)")
 
+    host = _str("HOST", "127.0.0.1")
+    trust_proxy = _bool(os.getenv("TRUST_PROXY"), False)
+    forwarded_allow_ips = _str("FORWARDED_ALLOW_IPS", "127.0.0.1,::1")
+    if trust_proxy:
+        if not forwarded_allow_ips:
+            raise ConfigError("TRUST_PROXY=true needs FORWARDED_ALLOW_IPS (the proxy's IP address or network)")
+        if "*" in forwarded_allow_ips:
+            # uvicorn then takes the LEFT-most X-Forwarded-For entry, which the client writes.
+            raise ConfigError("FORWARDED_ALLOW_IPS='*' would let clients fake their IP address; "
+                              "list the reverse proxy's address or network, e.g. 127.0.0.1 or 10.0.0.0/8")
+
     access_token = _str("ACCESS_TOKEN")
     secret_key = _str("SECRET_KEY")
+    if access_token and len(access_token) < 16:
+        raise ConfigError("ACCESS_TOKEN must be at least 16 characters")
+    if access_token and _weak(access_token, 8):
+        raise ConfigError("ACCESS_TOKEN is too easy to guess; generate one with "
+                          "python -c \"import secrets; print(secrets.token_urlsafe(24))\"")
+    if host not in LOOPBACK_HOSTS and not access_token:
+        # Anyone on the network could otherwise change settings, export or delete the analytics.
+        raise ConfigError(f"HOST={host} makes the server reachable from other devices; set ACCESS_TOKEN "
+                          "(16+ characters) so they must log in, or use HOST=127.0.0.1")
+    if "*" in hosts and not access_token:
+        raise ConfigError("ALLOWED_HOSTS='*' disables DNS-rebinding protection; it needs ACCESS_TOKEN")
     if environment == "production":
-        if len(access_token) < 16:
+        if not access_token:
             raise ConfigError("ACCESS_TOKEN (16+ characters) is required when ENVIRONMENT=production")
         if len(secret_key) < 32:
             raise ConfigError("SECRET_KEY (32+ characters) is required when ENVIRONMENT=production")
+        if _weak(secret_key, 10):
+            raise ConfigError("SECRET_KEY is too easy to guess; generate one with "
+                              "python -c \"import secrets; print(secrets.token_hex(32))\"")
+        if hmac.compare_digest(secret_key.encode(), access_token.encode()):
+            raise ConfigError("SECRET_KEY and ACCESS_TOKEN must be different values")
+        if not ssl_certfile and not trust_proxy:
+            raise ConfigError("ENVIRONMENT=production needs HTTPS: set SSL_CERTFILE/SSL_KEYFILE, or run behind "
+                              "an HTTPS reverse proxy with TRUST_PROXY=true (see docs/DEPLOYMENT.md)")
     if not secret_key:
         # Development convenience: random per process. Sessions reset on restart.
         secret_key = secrets.token_hex(32)
 
     samesite = _str("COOKIE_SAMESITE", "strict").lower()
-    if samesite not in {"strict", "lax", "none"}:
-        raise ConfigError("COOKIE_SAMESITE must be strict, lax or none")
+    if samesite not in {"strict", "lax"}:
+        # 'none' would send the login cookie on cross-site requests; the frontend is same-origin.
+        raise ConfigError("COOKIE_SAMESITE must be strict or lax")
 
     storage_backend = _str("STORAGE_BACKEND", "sqlite").lower()
     if storage_backend not in {"sqlite", "supabase"}:
@@ -176,11 +220,12 @@ def load_settings() -> Settings:
     return Settings(
         environment=environment,  # type: ignore[arg-type]
         log_level=_str("LOG_LEVEL", "INFO").upper(),
-        host=_str("HOST", "127.0.0.1"),
+        host=host,
         port=_int("PORT", 8000, 1, 65535),
         allowed_origins=origins,
         allowed_hosts=hosts,
-        trust_proxy=_bool(os.getenv("TRUST_PROXY"), False),
+        trust_proxy=trust_proxy,
+        forwarded_allow_ips=forwarded_allow_ips,
         ssl_certfile=ssl_certfile,
         ssl_keyfile=ssl_keyfile,
         access_token=access_token,

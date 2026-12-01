@@ -118,15 +118,17 @@ def test_production_hides_docs_and_sends_hsts(make_client):
 
 
 def test_production_config_requires_secrets(monkeypatch):
-    for k in ("ACCESS_TOKEN", "SECRET_KEY", "ALLOWED_ORIGINS", "STORAGE_BACKEND"):
+    for k in ("ACCESS_TOKEN", "SECRET_KEY", "ALLOWED_ORIGINS", "STORAGE_BACKEND", "HOST", "ALLOWED_HOSTS",
+              "SSL_CERTFILE", "SSL_KEYFILE", "FORWARDED_ALLOW_IPS", "COOKIE_SAMESITE"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("TRUST_PROXY", "true")
     with pytest.raises(ConfigError, match="ACCESS_TOKEN"):
         load_settings()
-    monkeypatch.setenv("ACCESS_TOKEN", "a" * 20)
+    monkeypatch.setenv("ACCESS_TOKEN", "Zq3-vT8pL0wX_e7mN4rB2kY9")
     with pytest.raises(ConfigError, match="SECRET_KEY"):
         load_settings()
-    monkeypatch.setenv("SECRET_KEY", "b" * 40)
+    monkeypatch.setenv("SECRET_KEY", "9f2c4e7a1b8d3f6e0c5a2d9b7e4f1a8c3d6b0e9f")
     monkeypatch.setenv("ALLOWED_ORIGINS", "*")
     with pytest.raises(ConfigError, match="explicit origins"):
         load_settings()

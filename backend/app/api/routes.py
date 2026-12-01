@@ -19,7 +19,14 @@ from fastapi.responses import PlainTextResponse
 
 from .. import __version__
 from ..schemas import DetectionSettings, LoginRequest
-from ..security import COOKIE_NAME, check_token, client_key, is_authorized, make_session_cookie
+from ..security import (
+    COOKIE_NAME,
+    check_token,
+    client_key,
+    is_authorized,
+    make_session_cookie,
+    parse_session_cookie,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..main import AppState
@@ -53,7 +60,7 @@ def build_router(state: "AppState") -> APIRouter:
             "storage": "ok" if storage_ok else "error",
         }
         # Details (model names, error messages, queue size) only for signed-in users.
-        if is_authorized(settings, request.cookies.get(COOKIE_NAME)):
+        if is_authorized(settings, request.cookies.get(COOKIE_NAME), state.revoked):
             body["details"] = {
                 "detector": info.public(),
                 "storage": {
@@ -83,15 +90,14 @@ def build_router(state: "AppState") -> APIRouter:
     def auth_status(request: Request) -> dict:
         return {
             "auth_enabled": settings.auth_enabled,
-            "authenticated": is_authorized(settings, request.cookies.get(COOKIE_NAME)),
+            "authenticated": is_authorized(settings, request.cookies.get(COOKIE_NAME), state.revoked),
         }
 
     @r.post("/auth/login")
     def login(body: LoginRequest, request: Request, response: Response) -> dict:
         if not settings.auth_enabled:
             return {"authenticated": True, "auth_enabled": False}
-        key = client_key(request.client.host if request.client else None,
-                         request.headers.get("x-forwarded-for"), settings.trust_proxy)
+        key = client_key(request.client.host if request.client else None)
         wait = state.limiter.retry_after(key)
         if wait:
             raise HTTPException(429, "Too many failed attempts. Try again later.",
@@ -108,7 +114,11 @@ def build_router(state: "AppState") -> APIRouter:
         return {"authenticated": True, "auth_enabled": True}
 
     @r.post("/auth/logout")
-    def logout(response: Response) -> dict:
+    def logout(request: Request, response: Response) -> dict:
+        # Revoke server-side too: a copy of this cookie must stop working, not just the browser's.
+        parsed = parse_session_cookie(settings, request.cookies.get(COOKIE_NAME))
+        if parsed:
+            state.revoked.revoke(*parsed)
         response.delete_cookie(COOKIE_NAME, path="/", httponly=True,
                                secure=settings.cookie_secure, samesite=settings.cookie_samesite)
         return {"authenticated": False}

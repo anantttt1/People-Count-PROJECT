@@ -32,7 +32,10 @@ def main() -> int:
         ssl_certfile=settings.ssl_certfile or None,
         ssl_keyfile=settings.ssl_keyfile or None,
         proxy_headers=settings.trust_proxy,
-        forwarded_allow_ips="*" if settings.trust_proxy else None,
+        # Only these peers may set X-Forwarded-For/-Proto. uvicorn then walks the list from the
+        # right and uses the first address not added by a trusted proxy (never the client-written
+        # left-most one). config.py refuses '*'.
+        forwarded_allow_ips=settings.forwarded_allow_ips if settings.trust_proxy else None,
         # Reject oversized WebSocket messages at the protocol level (frame limit + headroom).
         ws_max_size=settings.max_frame_bytes + 64 * 1024,
         ws_ping_interval=20,
