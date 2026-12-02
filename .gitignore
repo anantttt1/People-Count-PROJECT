@@ -26,6 +26,11 @@ logs/
 *.onnx
 *.engine
 
+# Fake-camera test clips and local TLS certificates
+*.y4m
+certs/
+*.pem
+
 # Test and e2e output
 tests/e2e/output/
 backend/tests/e2e/output/

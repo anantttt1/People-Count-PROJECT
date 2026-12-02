@@ -3,6 +3,7 @@ async persistence queue."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import threading
 import uuid
@@ -13,7 +14,7 @@ import pytest
 from backend.app.services.persistence import EVENTS, SESSION_START, SESSION_UPDATE, SNAPSHOTS, PersistenceQueue
 from backend.app.storage.base import StoreError
 from backend.app.storage.sqlite_store import SQLiteStore
-from backend.app.storage.supabase_store import SupabaseStore
+from backend.app.storage.supabase_store import SupabaseStore, key_kind
 
 
 def _session(sid=None, started="2026-01-05T10:00:00.000+00:00", name="Door"):
@@ -175,6 +176,37 @@ def test_supabase_store_requests(mock_supabase):
     assert "ignore-duplicates" in post["prefer"]
     assert store.mark_interrupted_sessions() == 1
     assert store.get_session(s["id"])["id"] == s["id"]
+
+
+def _fake_jwt(role: str) -> str:
+    def part(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+    return f"{part({'alg': 'HS256', 'typ': 'JWT'})}.{part({'iss': 'supabase', 'role': role})}.c2lnbmF0dXJl"
+
+
+def test_supabase_key_kinds():
+    assert key_kind("sb_secret_AbC123") == "secret"
+    assert key_kind("sb_publishable_AbC123") == "publishable"
+    assert key_kind(_fake_jwt("service_role")) == "service_role"
+    assert key_kind(_fake_jwt("anon")) == "anon"
+    assert key_kind("not.a.jwt!") == "unknown"
+    assert key_kind("service-key-123") == "unknown"
+
+
+def test_supabase_secret_key_goes_on_apikey_header_only(mock_supabase):
+    """New secret keys are not JWTs - Supabase wants them on `apikey`, never `Authorization: Bearer`."""
+    url, mock = mock_supabase
+    secret = "sb_secret_N7x" + "q" * 20
+    store = SupabaseStore(url, secret)
+    assert secret not in repr(store)
+    store.insert_session(_session())
+    req = mock.requests[-1]
+    assert req["apikey"] == secret and req["auth"] is None
+
+    legacy = _fake_jwt("service_role")
+    SupabaseStore(url, legacy).ping()
+    req = mock.requests[-1]
+    assert req["apikey"] == legacy and req["auth"] == f"Bearer {legacy}"
 
 
 def test_supabase_error_classification(mock_supabase):

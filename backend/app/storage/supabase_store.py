@@ -1,13 +1,19 @@
 """Supabase PostgreSQL store via the PostgREST API (``/rest/v1``).
 
-Runs on the server only and authenticates with the service-role key, which bypasses RLS.
+Runs on the server only and authenticates with a server-side key that bypasses RLS: either a
+new-style secret key (``sb_secret_...``) or the legacy ``service_role`` JWT key.
 The tables have RLS enabled with no anon policies (see database/schema.sql), so the public
-anon key can't read or write anything even if it leaks.
+publishable / anon key can't read or write anything even if it leaks.
+
+Headers: secret keys are not JWTs, so Supabase wants them in the ``apikey`` header only;
+legacy JWT keys are sent in both ``apikey`` and ``Authorization: Bearer``.
 
 Uses only the standard library (urllib) so there is no extra client dependency.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import urllib.error
@@ -30,12 +36,35 @@ def _q(value: str) -> str:
     return quote(str(value), safe="")
 
 
+def key_kind(key: str) -> str:
+    """What kind of Supabase API key this is, without verifying it.
+
+    ``"secret"`` / ``"publishable"`` for the new ``sb_secret_`` / ``sb_publishable_`` keys,
+    the ``role`` claim (``"service_role"``, ``"anon"`` ...) for a legacy JWT key, else ``"unknown"``.
+    """
+    if key.startswith("sb_secret_"):
+        return "secret"
+    if key.startswith("sb_publishable_"):
+        return "publishable"
+    parts = key.split(".")
+    if len(parts) == 3:
+        try:
+            payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+        except (ValueError, binascii.Error):
+            return "unknown"
+        if isinstance(payload, dict) and isinstance(payload.get("role"), str):
+            return payload["role"]
+    return "unknown"
+
+
 class SupabaseStore(Store):
     name = "supabase"
 
     def __init__(self, url: str, service_key: str, timeout: float = TIMEOUT) -> None:
         self.base = url.rstrip("/") + "/rest/v1"
         self._key = service_key
+        # New-style keys are not JWTs: Supabase asks for them on the apikey header only.
+        self._bearer = key_kind(service_key) not in ("secret", "publishable")
         self.timeout = timeout
 
     def __repr__(self) -> str:  # never print the key
@@ -43,11 +72,9 @@ class SupabaseStore(Store):
 
     # -- HTTP -------------------------------------------------------------------------
     def _request(self, method: str, path: str, body=None, prefer: str | None = None):
-        headers = {
-            "apikey": self._key,
-            "Authorization": f"Bearer {self._key}",
-            "Accept": "application/json",
-        }
+        headers = {"apikey": self._key, "Accept": "application/json"}
+        if self._bearer:
+            headers["Authorization"] = f"Bearer {self._key}"
         data = None
         if body is not None:
             data = json.dumps(body, separators=(",", ":")).encode()

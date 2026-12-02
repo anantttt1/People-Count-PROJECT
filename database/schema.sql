@@ -74,6 +74,14 @@ alter table public.app_settings        enable row level security;
 revoke all on public.sessions, public.events, public.occupancy_snapshots, public.app_settings
     from anon, authenticated;
 
+-- The backend's key (secret key / service_role) needs explicit table grants: Supabase stopped
+-- granting new tables to any API role automatically (new projects from 30 May 2026, existing
+-- projects from 30 Oct 2026). Without these lines every write fails with "permission denied".
+grant usage on schema public to service_role;
+grant select, insert, update, delete
+    on public.sessions, public.events, public.occupancy_snapshots, public.app_settings
+    to service_role;
+
 -- Optional: if you later build a Supabase-Auth dashboard that reads
 -- analytics directly, grant read-only access to signed-in users only:
 --

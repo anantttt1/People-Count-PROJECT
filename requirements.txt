@@ -1,5 +1,5 @@
 # Smart Vision AI - runtime dependencies
-# Python 3.10 - 3.13.   pip install -r requirements.txt
+# Python 3.10 or newer (tested on 3.13).   pip install -r requirements.txt
 #
 # The default detector is Ultralytics YOLO26n exported to ONNX and run with onnxruntime,
 # so PyTorch is NOT needed. For PyTorch weights (.pt) / training, also install

@@ -183,7 +183,7 @@ def test_non_finite_numbers_get_422_not_500(make_client, body):
 # ----------------------------------------------------------------------------- configuration
 _ENV_KEYS = ["ENVIRONMENT", "APP_ENV", "HOST", "ACCESS_TOKEN", "SECRET_KEY", "SSL_CERTFILE", "SSL_KEYFILE",
              "TRUST_PROXY", "FORWARDED_ALLOW_IPS", "ALLOWED_HOSTS", "ALLOWED_ORIGINS", "COOKIE_SAMESITE",
-             "STORAGE_BACKEND"]
+             "STORAGE_BACKEND", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]
 
 
 @pytest.fixture
@@ -208,6 +208,20 @@ def test_lan_binding_requires_access_token(env):
     assert load_settings().auth_enabled
     env(HOST="127.0.0.1")
     assert not load_settings().auth_enabled  # local-only development stays zero-setup
+
+
+def test_supabase_public_keys_rejected_server_keys_accepted(env):
+    """A publishable / anon key can't write (RLS) - refuse it at start-up instead of failing silently."""
+    from backend.tests.test_storage import _fake_jwt
+
+    supa = dict(STORAGE_BACKEND="supabase", SUPABASE_URL="https://abcd.supabase.co")
+    for public in ("sb_publishable_" + "x" * 24, _fake_jwt("anon")):
+        env(**supa, SUPABASE_SERVICE_ROLE_KEY=public)
+        with pytest.raises(ConfigError, match="public"):
+            load_settings()
+    for server_key in ("sb_secret_" + "y" * 24, _fake_jwt("service_role")):
+        env(**supa, SUPABASE_SERVICE_ROLE_KEY=server_key)
+        assert load_settings().supabase_service_role_key == server_key
 
 
 def test_wildcard_hosts_require_access_token(env):

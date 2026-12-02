@@ -204,6 +204,14 @@ def load_settings() -> Settings:
         local = supabase_url.startswith(("http://localhost", "http://127.0.0.1"))
         if not supabase_url.startswith("https://") and not local:
             raise ConfigError("SUPABASE_URL must use https://")
+        from .storage.supabase_store import key_kind
+
+        if key_kind(supabase_key) in ("publishable", "anon"):
+            raise ConfigError(
+                "SUPABASE_SERVICE_ROLE_KEY holds a public (publishable / anon) key, which RLS blocks from "
+                "reading or writing. Use a secret key (sb_secret_...) or the legacy service_role key "
+                "from Supabase Dashboard > Project Settings > API Keys - server-side only."
+            )
 
     sqlite_path = Path(_str("SQLITE_PATH", "data/smartvision.db"))
     if not sqlite_path.is_absolute():

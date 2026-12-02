@@ -98,3 +98,33 @@ def write_y4m(path: Path, frames, fps: int = 30) -> None:
             yuv = cv2.cvtColor(img, cv2.COLOR_BGR2YUV_I420)
             f.write(b"FRAME\n")
             f.write(yuv.tobytes())
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Write the doorway scene as a fake-camera clip for manual / browser testing:
+
+        python -m backend.tests.scenes doorway.y4m
+
+    Then start Chrome with --use-fake-device-for-media-stream
+    --use-file-for-fake-video-capture=doorway.y4m (see docs/TESTING.md).
+    """
+    import sys
+
+    from backend.tests import assets
+
+    args = sys.argv[1:] if argv is None else argv
+    out = Path(args[0]) if args else Path("doorway.y4m")
+    bus = assets.image("bus.jpg")
+    if bus is None:
+        print("bus.jpg is missing - run:  python -m backend.tests.assets", file=sys.stderr)
+        return 1
+    movers, n = doorway_movers(bus)
+    bg = background()
+    write_y4m(out, (render(movers, f, bg) for f in range(n)))
+    print(f"Wrote {out}: {n} frames, {W}x{H}, 30 fps ({n / 30:.1f} s).")
+    print("One pass = 2 entries, 1 exit, occupancy 1. Chrome loops the clip, so totals keep growing.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
