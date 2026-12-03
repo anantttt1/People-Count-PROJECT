@@ -1,3 +1,7 @@
+> **Archived full-stack version.** This folder is the earlier FastAPI + WebSocket + Supabase build. It is **not** used by the
+> Vercel site (which is the static app in `../public`) and can be deleted if you do not need it. Its commands below are meant to be
+> run from inside this `server-version/` folder.
+
 # Smart Vision AI - Real-Time People Counter
 
 A web app that uses your camera **only after you allow it**, detects people with

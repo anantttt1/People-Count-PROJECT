@@ -1,0 +1,90 @@
+# Smart Vision AI - People Counter
+
+Open the page, the camera starts, and it shows **how many people are in view, live**. That is all it does.
+
+- **Runs entirely in the browser.** The AI (YOLO26 person detector) runs on the visitor's own device. No server, no database, no account.
+- **Nothing is uploaded or saved.** Video never leaves the page. (Only four display preferences, such as "Fast mode", are remembered in the browser.)
+- **Install app button** - installs it like a normal app (Chrome, Edge, Android; Safari shows the "Add to Home Screen" steps).
+- **Static site**, so it deploys to Vercel for free with no settings.
+
+## How the count stays accurate
+
+1. Every camera frame is fitted into the model's 640 x 640 input without stretching (letterbox), exactly like Ultralytics does.
+2. **YOLO26** looks for the *person* class only. Two models ship with the app: **Accurate** (YOLO26s, default) and **Fast** (YOLO26n, for slow phones). The app suggests Fast mode if a device is too slow.
+3. A small **ByteTrack-style tracker** gives each person a temporary id and makes the number steady:
+   a person is counted after two hits (or one very confident hit); a weak detection still keeps an already-confirmed person; a person missed for a frame or two stays counted;
+   fast movers are re-matched by distance so nobody is counted twice; duplicate boxes on one person are merged.
+4. The count is **people visible right now**. There are no faces, no identities, only temporary numbers in memory.
+
+Settings: *Accuracy* (Accurate / Fast), *Minimum confidence* (default 35%), boxes on/off, mirror on/off.
+
+**Limits, honestly:** very small or far away people, people who are mostly hidden, and very dark or blurry scenes can be missed or merged. Best results: whole body in view, decent light, camera not too far away. The model sees a 640 px picture, so in a very wide shot far people become only a few pixels.
+
+## Deploy to Vercel (about 2 minutes)
+
+1. Go to <https://vercel.com/new> and import the GitHub repo **anantttt1/People-Count-PROJECT**.
+2. Leave every setting as it is. `vercel.json` already tells Vercel what to do (`npm install`, then `npm run build`, serve the `public` folder).
+3. Press **Deploy**. Open the address Vercel gives you (it is `https`, which cameras require), allow the camera, done.
+
+What `npm run build` does: `scripts/copy-ort.mjs` copies the ONNX Runtime Web files from `node_modules` into `public/vendor/ort/`, so the site serves everything itself (no CDN, works offline). If a file is missing, the build **fails with a clear message** instead of deploying a broken site.
+
+`vercel.json` also sets the headers that allow multi-threaded WebAssembly (`Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`) and long caching for the model.
+
+### First minute after deploying: check that it works
+
+Open the site on your laptop or phone. You should see, in the top bar, **"Loading AI..."** (first visit only, about 38 MB) and then **"Live · N fps"** with boxes on people.
+If it says **"AI error"**, the message in the video area says why. Send me that text and I will fix it.
+
+## Run it on your computer
+
+```
+npm install
+npm run build      # copies the AI runtime into public/vendor/ort
+npm start          # http://localhost:3000  (localhost is allowed to use the camera)
+```
+
+## Tests
+
+```
+npm test           # 26 Node unit tests: pre/post-processing, tracker, error messages, build + dev-server scripts
+python -m pytest   # 18 browser tests in real Chromium (needs python, playwright, onnxruntime, opencv, numpy)
+```
+
+The browser tests run the real app (camera, worker, tracker, UI, install button, service worker, offline) with a fake camera that plays a photo,
+and compare the browser's detections with an independent Python reference on the same model file.
+**One piece is a stand-in in the tests:** the container this was built in could not install `onnxruntime-web`, so `tests/e2e/harness.py` swaps it for native onnxruntime running the **same `.onnx` files**.
+The real `onnxruntime-web` is installed by Vercel's `npm install`.
+
+What the tests showed (Chromium, fake camera playing still photos): `bus.jpg` -> **4 people**, `zidane.jpg` -> **2 people**, with both models, and the browser's boxes match the reference (IoU > 0.85, scores within 0.06).
+Count never flickered above the true number; the "walking through a doorway" clip never counted more than one person and read 0 when nobody was there.
+
+### Not verified yet (needs a real deployment / real devices)
+
+- The real `onnxruntime-web` runtime (see above) - the app retries with a single thread if multi-threading cannot start, and shows a readable error otherwise.
+- Vercel deployment itself, Firefox and Safari, real phones and real cameras, and the real browser install prompt (the code path is tested with a simulated prompt).
+- Accuracy in *your* rooms. Please count by hand a few times against the screen. If it misses people, try Accurate mode and lower the confidence to 25-30%.
+- Speed: depends on the device (laptops: a few frames per second or better; phones: slower, use Fast mode).
+
+## Files
+
+```
+public/                 the website (this is what Vercel serves)
+  index.html, css/, js/  UI, camera, AI worker, tracker, install button
+  models/                yolo26s.onnx (38 MB), yolo26n.onnx (10 MB)
+  sw.js, manifest.webmanifest, icons/   installable app + offline
+scripts/                 copy-ort.mjs (build), dev-server.mjs (local), make-icons.py
+tests/unit, tests/e2e    tests
+vercel.json, package.json
+server-version/          the earlier FastAPI + Supabase build (not used by Vercel; safe to delete)
+```
+
+## Models and licences
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `yolo26s.onnx` | 38,291,130 bytes | `d26b65c432111eb95798cd2320603d4d75627605dbec6c6b7f98c499a80e7321` |
+| `yolo26n.onnx` | 9,941,957 bytes | `2e947b787d9e787b93a16772a5f55b1d4d8c4d86f53146149c5d6a642442d6f7` |
+
+Both are official Ultralytics YOLO26 exports (<https://github.com/ultralytics/assets/releases/tag/v8.4.0>), licensed **AGPL-3.0**.
+That is fine for a public project with its source available (the page links to this repo). For a closed or commercial product you need an Ultralytics enterprise licence.
+ONNX Runtime Web is MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL, in `public/fonts`).

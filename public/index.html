@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101010">
+  <title>Smart Vision AI - People Counter</title>
+  <meta name="description" content="Open your camera and see how many people are in view, live. The AI runs on your own device: nothing is uploaded or saved.">
+
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="People Counter">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  <link rel="preload" href="/fonts/SpaceGrotesk-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/JetBrainsMono-Variable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <div class="brand">
+      <img class="brand-mark" src="/icons/mark.svg" alt="" width="30" height="30">
+      <div class="brand-text">
+        <span class="brand-name">Smart Vision AI</span>
+        <span class="brand-sub">People counter</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="status" id="status" role="status" aria-live="polite">
+        <span class="dot" id="status-dot" data-state="busy"></span>
+        <span id="status-text">Starting…</span>
+      </div>
+      <button class="btn btn-install" id="install-btn" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 19h14"/></svg>
+        <span>Install app</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="stage-col" aria-label="Camera">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="overlay"></canvas>
+
+        <div class="chip" id="chip" aria-hidden="true">
+          <span class="chip-num num" id="chip-num">0</span>
+          <span class="chip-label">in view</span>
+        </div>
+
+        <div class="loadbar" id="loadbar" hidden>
+          <span class="loadbar-text" id="loadbar-text">Loading AI…</span>
+          <span class="bar"><span class="bar-fill" id="loadbar-fill"></span></span>
+        </div>
+
+        <div class="veil" id="veil">
+          <div class="veil-box">
+            <div class="veil-icon" id="veil-icon" data-kind="busy">
+              <svg class="i-cam" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.5l1-1.5h7l1 1.5H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.5" r="3.2"/></svg>
+              <svg class="i-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 1 2-2h1.5l1-1.5h7l1 1.5H18a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M3 3l18 18"/></svg>
+            </div>
+            <h2 id="veil-title">Starting camera…</h2>
+            <p id="veil-text">Allow camera access when your browser asks.</p>
+            <button class="btn btn-primary" id="veil-btn" type="button" hidden>Try again</button>
+          </div>
+        </div>
+      </div>
+
+      <p class="hint" id="slow-hint" hidden>
+        This device runs the accurate AI slowly.
+        <button class="link" id="slow-fast" type="button">Switch to Fast mode</button>
+      </p>
+    </section>
+
+    <aside class="panel" aria-label="Count and settings">
+      <div class="count-card">
+        <p class="eyebrow">People in view</p>
+        <div class="count num" id="count">0</div>
+        <div class="count-meta">
+          <span>Peak <b class="num" id="peak">0</b> <button class="link" id="peak-reset" type="button">reset</button></span>
+          <span class="num" id="speed">–</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button class="btn btn-primary" id="toggle-cam" type="button">Stop camera</button>
+        <button class="btn" id="switch-cam" type="button" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>
+          <span>Switch</span>
+        </button>
+        <button class="btn" id="fullscreen" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          <span>Full screen</span>
+        </button>
+      </div>
+
+      <fieldset class="seg" id="quality">
+        <legend>Accuracy</legend>
+        <label><input type="radio" name="quality" value="accurate"><span>Accurate</span></label>
+        <label><input type="radio" name="quality" value="fast"><span>Fast</span></label>
+      </fieldset>
+
+      <details class="settings">
+        <summary>More settings</summary>
+        <div class="setting">
+          <label for="confidence">Minimum confidence <b class="num" id="conf-val">35%</b></label>
+          <input type="range" id="confidence" min="20" max="70" step="5" value="35">
+          <p class="small muted">Lower finds more people but may add false ones. Higher is stricter.</p>
+        </div>
+        <label class="check"><input type="checkbox" id="show-boxes"><span>Show boxes</span></label>
+        <label class="check"><input type="checkbox" id="show-score"><span>Show confidence on boxes</span></label>
+        <label class="check"><input type="checkbox" id="mirror"><span>Mirror video</span></label>
+      </details>
+
+      <p class="note small muted">
+        Counts the people visible in the camera right now. Best with the whole body in view and decent light.
+        Very small, far away or fully hidden people can be missed.
+      </p>
+    </aside>
+  </main>
+
+  <footer class="foot small muted">
+    <span>Private by design: the AI runs on your device. Video is never uploaded or saved.</span>
+    <span>
+      AI: YOLO26 by Ultralytics (AGPL-3.0) &middot; ONNX Runtime Web &middot;
+      <a href="https://github.com/anantttt1/People-Count-PROJECT" rel="noopener">Source code</a>
+    </span>
+  </footer>
+</div>
+
+<dialog class="dialog" id="install-help" aria-labelledby="install-title">
+  <form method="dialog">
+    <h2 id="install-title">Install People Counter</h2>
+    <div data-platform="ios" hidden>
+      <ol>
+        <li>Tap the <b>Share</b> button in Safari.</li>
+        <li>Choose <b>Add to Home Screen</b>.</li>
+        <li>Tap <b>Add</b>.</li>
+      </ol>
+    </div>
+    <div data-platform="android" hidden>
+      <ol>
+        <li>Open the browser menu (the three dots).</li>
+        <li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li>
+      </ol>
+    </div>
+    <div data-platform="desktop" hidden>
+      <ol>
+        <li>In Chrome or Edge, click the install icon at the right end of the address bar,
+            or open the menu and choose <b>Install People Counter</b>.</li>
+        <li>Firefox on desktop cannot install web apps. Use Chrome or Edge.</li>
+      </ol>
+    </div>
+    <p class="small muted">Once installed it opens like a normal app, with no address bar.</p>
+    <button class="btn btn-primary" value="close">Got it</button>
+  </form>
+</dialog>
+
+<noscript><p class="noscript">This app needs JavaScript to run the camera and the AI.</p></noscript>
+</body>
+</html>
