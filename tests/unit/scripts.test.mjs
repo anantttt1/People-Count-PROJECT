@@ -2,7 +2,7 @@
 // checked against a fake onnxruntime-web package with the file layout of the real one.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,4 +99,29 @@ test('dev server sends the isolation headers, serves files and refuses path trav
   } finally {
     child.kill();
   }
+});
+
+test('build assembles dist/ from public/ plus the runtime, and fails loudly when something is missing', () => {
+  const dir = fakeProject(['ort.wasm.min.js', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']);
+  copyFileSync(join(repo, 'scripts', 'build.mjs'), join(dir, 'scripts', 'build.mjs'));
+  const put = (rel, text = 'x') => { const f = join(dir, 'public', rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
+  for (const f of ['index.html', 'sw.js', 'manifest.webmanifest', 'js/main.js', 'js/infer.worker.js', 'models/yolo26n.onnx']) put(f);
+  const build = () => spawnSync(process.execPath, [join(dir, 'scripts', 'build.mjs')], { encoding: 'utf8' });
+
+  let r = build();
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /dist\/ is ready/);
+  for (const f of ['index.html', 'models/yolo26n.onnx', 'vendor/ort/ort.wasm.min.js', 'vendor/ort/ort-wasm-simd-threaded.wasm', 'vendor/ort/manifest.json']) {
+    assert.ok(existsSync(join(dir, 'dist', f)), `dist/${f}`);
+  }
+
+  rmSync(join(dir, 'public', 'models', 'yolo26n.onnx'));
+  r = build();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no \.onnx model/);
+
+  rmSync(join(dir, 'public', 'index.html'));
+  r = build();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /public\/index\.html is missing/);
 });
