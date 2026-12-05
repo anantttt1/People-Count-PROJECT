@@ -99,5 +99,9 @@ server-version/          the earlier FastAPI + Supabase build (not used by Verce
 | `yolo26n.onnx` | 9,941,957 bytes | `2e947b787d9e787b93a16772a5f55b1d4d8c4d86f53146149c5d6a642442d6f7` |
 
 Both are official Ultralytics YOLO26 exports (<https://github.com/ultralytics/assets/releases/tag/v8.4.0>), licensed **AGPL-3.0**.
-That is fine for a public project with its source available (the page links to this repo). For a closed or commercial product you need an Ultralytics enterprise licence.
+The website does not link to this repo. The repo itself is public, so the code can be read on GitHub.
+
+**Licence note:** AGPL-3.0 asks that people who use a network service built on the model can get to its source. Without the link on the page that is no longer obvious; for a clean position either put the link back or get an Ultralytics enterprise licence (or use a permissively licensed detector). For a personal or college demo the practical risk is low, but it is there.
+
+**Hiding code:** a website's JavaScript and the `.onnx` model are downloaded by every visitor's browser, so anyone can read or copy them with the browser's developer tools; that cannot be prevented.
 ONNX Runtime Web is MIT licensed. Fonts: Space Grotesk and JetBrains Mono (SIL OFL, in `public/fonts`).
