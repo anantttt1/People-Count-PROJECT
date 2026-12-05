@@ -101,19 +101,25 @@ test('dev server sends the isolation headers, serves files and refuses path trav
   }
 });
 
-test('build assembles dist/ from public/ plus the runtime, and fails loudly when something is missing', () => {
+function buildProject() {
   const dir = fakeProject(['ort.wasm.min.js', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']);
-  copyFileSync(join(repo, 'scripts', 'build.mjs'), join(dir, 'scripts', 'build.mjs'));
+  for (const f of ['build.mjs', 'output-config.mjs']) copyFileSync(join(repo, 'scripts', f), join(dir, 'scripts', f));
+  copyFileSync(join(repo, 'vercel.json'), join(dir, 'vercel.json'));
   const put = (rel, text = 'x') => { const f = join(dir, 'public', rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); };
   for (const f of ['index.html', 'sw.js', 'manifest.webmanifest', 'js/main.js', 'js/infer.worker.js', 'models/yolo26n.onnx']) put(f);
-  const build = () => spawnSync(process.execPath, [join(dir, 'scripts', 'build.mjs')], { encoding: 'utf8' });
+  const build = (cwd = dir) => spawnSync(process.execPath, [join(dir, 'scripts', 'build.mjs')], { encoding: 'utf8', cwd });
+  return { dir, build };
+}
+
+const SITE_FILES = ['index.html', 'models/yolo26n.onnx', 'vendor/ort/ort.wasm.min.js', 'vendor/ort/ort-wasm-simd-threaded.wasm', 'vendor/ort/manifest.json'];
+
+test('build assembles dist/ from public/ plus the runtime, and fails loudly when something is missing', () => {
+  const { dir, build } = buildProject();
 
   let r = build();
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.match(r.stdout, /dist\/ is ready/);
-  for (const f of ['index.html', 'models/yolo26n.onnx', 'vendor/ort/ort.wasm.min.js', 'vendor/ort/ort-wasm-simd-threaded.wasm', 'vendor/ort/manifest.json']) {
-    assert.ok(existsSync(join(dir, 'dist', f)), `dist/${f}`);
-  }
+  for (const f of SITE_FILES) assert.ok(existsSync(join(dir, 'dist', f)), `dist/${f}`);
 
   rmSync(join(dir, 'public', 'models', 'yolo26n.onnx'));
   r = build();
@@ -124,4 +130,62 @@ test('build assembles dist/ from public/ plus the runtime, and fails loudly when
   r = build();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /public\/index\.html is missing/);
+});
+
+test('build also writes the Vercel Build Output API layout (.vercel/output) with the same headers as vercel.json', () => {
+  const { dir, build } = buildProject();
+  const r = build();
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /\.vercel\/output\/ is ready too/);
+
+  const out = join(dir, '.vercel', 'output');
+  for (const f of SITE_FILES) assert.ok(existsSync(join(out, 'static', f)), `.vercel/output/static/${f}`);
+  const config = JSON.parse(readFileSync(join(out, 'config.json'), 'utf8'));
+  assert.equal(config.version, 3);
+  assert.deepEqual(config.routes.at(-1), { handle: 'filesystem' });
+
+  const headerAt = (path) => {
+    const merged = {};
+    for (const route of config.routes) {
+      if (route.src && new RegExp(route.src).test(path)) Object.assign(merged, route.headers);
+    }
+    return merged;
+  };
+  const home = headerAt('/');
+  assert.equal(home['Cross-Origin-Opener-Policy'], 'same-origin');
+  assert.equal(home['Cross-Origin-Embedder-Policy'], 'require-corp');
+  assert.match(home['Permissions-Policy'], /camera=\(self\)/);
+  assert.equal(headerAt('/models/yolo26s.onnx')['Cache-Control'], 'public, max-age=31536000, immutable');
+  assert.equal(headerAt('/vendor/ort/ort-wasm-simd-threaded.wasm')['Cache-Control'], 'public, max-age=31536000, immutable');
+  assert.equal(headerAt('/sw.js')['Service-Worker-Allowed'], '/');
+  assert.equal(headerAt('/sw.js')['Cache-Control'], 'no-cache');
+  assert.equal(headerAt('/manifest.webmanifest')['Content-Type'], 'application/manifest+json');
+  assert.equal(headerAt('/swxjs')['Service-Worker-Allowed'], undefined);   // the dot in sw.js is escaped
+});
+
+test('every header in vercel.json reaches the Build Output API config', async () => {
+  const { buildOutputConfig, sourceToRegex } = await import('../../scripts/output-config.mjs');
+  const vercel = JSON.parse(readFileSync(join(repo, 'vercel.json'), 'utf8'));
+  const config = buildOutputConfig(vercel);
+  assert.equal(config.routes.filter((r) => r.src).length, vercel.headers.length);
+  vercel.headers.forEach((rule, i) => {
+    const route = config.routes[i];
+    assert.equal(route.continue, true);
+    for (const h of rule.headers) assert.equal(route.headers[h.key], h.value);
+  });
+  assert.equal(sourceToRegex('/(.*)'), '^/(.*)$');
+  assert.equal(sourceToRegex('/sw.js'), '^/sw\\.js$');
+  assert.deepEqual(buildOutputConfig(null).routes, [{ handle: 'filesystem' }]);   // no vercel.json: still valid
+});
+
+test('build writes the site next to the script AND into the folder it was started from', () => {
+  const { dir, build } = buildProject();
+  const elsewhere = mkdtempSync(join(tmpdir(), 'sv-cwd-'));
+  const r = build(elsewhere);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  for (const base of [dir, elsewhere]) {
+    for (const f of SITE_FILES) assert.ok(existsSync(join(base, 'dist', f)), `${base}/dist/${f}`);
+    assert.ok(existsSync(join(base, '.vercel', 'output', 'config.json')), `${base}/.vercel/output/config.json`);
+  }
+  assert.match(r.stdout, /working folder is/);
 });

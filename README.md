@@ -23,12 +23,25 @@ Settings: *Accuracy* (Accurate / Fast), *Minimum confidence* (default 35%), boxe
 ## Deploy to Vercel (about 2 minutes)
 
 1. Go to <https://vercel.com/new> and import the GitHub repo **anantttt1/People-Count-PROJECT**.
-2. Leave every setting as it is. `vercel.json` already tells Vercel what to do (`npm install`, then `npm run build`, serve the `public` folder).
+2. Leave every setting as it is (Framework Preset: **Other**, Root Directory: empty, no overrides). `vercel.json` already tells Vercel what to do: `npm install`, then `npm run build`.
 3. Press **Deploy**. Open the address Vercel gives you (it is `https`, which cameras require), allow the camera, done.
 
-What `npm run build` does: `scripts/copy-ort.mjs` copies the ONNX Runtime Web files from `node_modules` into `public/vendor/ort/`, so the site serves everything itself (no CDN, works offline). If a file is missing, the build **fails with a clear message** instead of deploying a broken site.
+What `npm run build` does (`scripts/build.mjs`):
+
+- `scripts/copy-ort.mjs` copies the ONNX Runtime Web files from `node_modules` into `public/vendor/ort/`, so the site serves everything itself (no CDN, works offline). If a file is missing, the build **fails with a clear message** instead of deploying a broken site.
+- It assembles the finished site in `dist/` **and** in Vercel's "Build Output API" layout (`.vercel/output/static` + `config.json`), so Vercel finds the site whichever way it looks. The headers from `vercel.json` are carried into `config.json` by `scripts/output-config.mjs` (a test checks they match).
+- It prints where everything was written, so the Vercel build log shows exactly what is deployed.
 
 `vercel.json` also sets the headers that allow multi-threaded WebAssembly (`Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`) and long caching for the model.
+
+### If Vercel says "No Output Directory named ... found"
+
+The build log line `[build] dist/ is ready` means the site was built; the error means Vercel looked for it in a different place. Check in the Vercel dashboard, Project -> Settings -> Build and Output Settings:
+
+1. **Output Directory, Build Command, Install Command**: all three overrides must be **off** (the grey default), `vercel.json` sets them.
+2. **Framework Preset**: Other.
+3. **Root Directory**: empty (or `./`). Not `public`, not a sub-folder.
+4. Still failing? Send me the lines starting with `[build]` from the log (they show the folders), or delete the Vercel project and import the repo again (that clears every old setting).
 
 ### First minute after deploying: check that it works
 
@@ -46,7 +59,7 @@ npm start          # http://localhost:3000  (localhost is allowed to use the cam
 ## Tests
 
 ```
-npm test           # 26 Node unit tests: pre/post-processing, tracker, error messages, build + dev-server scripts
+npm test           # 30 Node unit tests: pre/post-processing, tracker, error messages, build + dev-server scripts
 python -m pytest   # 18 browser tests in real Chromium (needs python, playwright, onnxruntime, opencv, numpy)
 ```
 
@@ -68,11 +81,11 @@ Count never flickered above the true number; the "walking through a doorway" cli
 ## Files
 
 ```
-public/                 the website (this is what Vercel serves)
+public/                 the website source; `npm run build` turns it into dist/ (what Vercel serves)
   index.html, css/, js/  UI, camera, AI worker, tracker, install button
   models/                yolo26s.onnx (38 MB), yolo26n.onnx (10 MB)
   sw.js, manifest.webmanifest, icons/   installable app + offline
-scripts/                 copy-ort.mjs (build), dev-server.mjs (local), make-icons.py
+scripts/                 build.mjs + copy-ort.mjs + output-config.mjs (build), dev-server.mjs (local), make-icons.py
 tests/unit, tests/e2e    tests
 vercel.json, package.json
 server-version/          the earlier FastAPI + Supabase build (not used by Vercel; safe to delete)
