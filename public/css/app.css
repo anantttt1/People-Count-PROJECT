@@ -261,7 +261,7 @@ a:hover { color: var(--white); }
 .controls { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
 .controls .btn[hidden] + .btn { grid-column: auto; }
 
-.seg { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--charcoal); border: 1px solid var(--rule); border-radius: var(--r-ctl); position: relative; }
+.seg { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; background: var(--charcoal); border: 1px solid var(--rule); border-radius: var(--r-ctl); position: relative; }
 .seg legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .seg label { position: relative; cursor: pointer; }
 .seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }

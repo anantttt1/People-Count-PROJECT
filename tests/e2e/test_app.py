@@ -145,7 +145,7 @@ DETECT_JS = """async ({url, quality, conf}) => {
 }"""
 
 
-@pytest.mark.parametrize("quality,model", [("accurate", "yolo26s.onnx"), ("fast", "yolo26n.onnx")])
+@pytest.mark.parametrize("quality,model", [("accurate", "yolo26s.onnx"), ("fast", "yolo26n.onnx"), ("max", "yolo26m.onnx")])
 @pytest.mark.parametrize("photo,expected", [("bus", 4), ("zidane", 2)])
 def test_detection_matches_reference_and_finds_every_person(pw, server, quality, model, photo, expected):
     base, _ = server
@@ -216,6 +216,38 @@ def test_fast_mode_switches_model_and_still_counts(pw, server, clips):
     assert page.inner_text("#status-text").startswith("Live")
     b.close()
     assert not errors, errors
+
+
+def test_max_mode_switches_model_and_still_counts(pw, server, clips):
+    base, _ = server
+    b = launch(pw, clips["bus"])
+    page = b.new_page(viewport={"width": 1366, "height": 768})
+    errors = watch(page)
+    page.goto(base + "/")
+    wait_count(page, 4)
+    page.click("label:has(input[value=max])")
+    page.wait_for_function("document.getElementById('status-text').textContent.includes('Loading')", timeout=5000)
+    wait_count(page, 4)
+    assert page.inner_text("#status-text").startswith("Live")
+    assert page.is_checked("input[value=max]")
+    b.close()
+    assert not errors, errors
+
+
+def test_max_mode_failure_falls_back_to_accurate(pw, server, clips):
+    base, _ = server
+    b = launch(pw, clips["zidane"])
+    ctx = b.new_context(viewport={"width": 1366, "height": 768}, service_workers="block")   # the SW would serve the model and bypass page.route
+    page = ctx.new_page()
+    page.route("**/models/yolo26m.onnx", lambda r: r.fulfill(status=404, body="nope"))
+    page.goto(base + "/")
+    wait_count(page, 2)
+    page.click("label:has(input[value=max])")
+    page.wait_for_function("document.getElementById('hint-text').textContent.includes('Max mode could not start')", timeout=30000)
+    assert page.is_checked("input[value=accurate]")
+    wait_count(page, 2)
+    assert page.inner_text("#status-text").startswith("Live")
+    b.close()
 
 
 def test_stop_and_start_camera(pw, server, clips):

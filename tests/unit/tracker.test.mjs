@@ -48,7 +48,7 @@ test('short occlusion keeps the same id and the count recovers', () => {
 });
 
 test('weak detections keep an already confirmed person attached (second stage)', () => {
-  const t = new Tracker({ highScore: 0.35, lowScore: 0.15 });
+  const t = new Tracker({ startScore: 0.35, lowScore: 0.15 });
   const frames = [
     ...Array.from({ length: 4 }, () => [person(300, 300, 0.9)]),
     ...Array.from({ length: 6 }, () => [person(300, 300, 0.22)]),   // partly hidden: score collapses
@@ -107,4 +107,36 @@ test('five people standing still stay five for 40 frames with jittery boxes', ()
   const res = run(t, frames);
   assert.ok(res.every((r) => r.count === 5));
   assert.equal(t.nextId, 6);   // no id churn
+});
+
+test('a person who stays visible at modest confidence (seated, partly hidden) is counted from evidence', () => {
+  const t = new Tracker();
+  // one decent frame (0.4), then weak-but-persistent frames: evidence adds up even though no frame is "sure"
+  const res = run(t, [[person(300, 300, 0.4)], [person(301, 300, 0.3)], [person(300, 301, 0.3)], [person(302, 300, 0.3)], [person(300, 300, 0.3)]]);
+  assert.equal(res[0].count, 0);
+  assert.ok(res.slice(2).every((r) => r.count === 1), res.map((r) => r.count).join());
+});
+
+test('a persistently weak box that never rises above the peak floor is never a person', () => {
+  const t = new Tracker();
+  const res = run(t, Array.from({ length: 12 }, () => [person(300, 300, 0.3)]));
+  assert.ok(res.every((r) => r.count === 0));
+});
+
+test('a very confident box is counted on its first frame', () => {
+  const t = new Tracker();
+  assert.equal(t.update([person(300, 300, 0.9)], 0).count, 1);
+});
+
+test('setConfidence moves every threshold with the slider', () => {
+  const t = new Tracker();
+  t.setConfidence(0.5);
+  assert.equal(t.opts.peakMin, 0.5);
+  assert.equal(t.opts.startScore, 0.4);
+  assert.equal(t.opts.confirmEv, 0.4);
+  assert.equal(t.opts.instantScore, 0.8);
+  assert.equal(t.opts.lowScore, 0.27);
+  t.setConfidence(0.2);
+  assert.equal(t.opts.startScore, 0.15);
+  assert.equal(t.opts.lowScore, 0.1);
 });

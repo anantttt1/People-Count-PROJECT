@@ -74,8 +74,8 @@
       </div>
 
       <p class="hint" id="slow-hint" hidden>
-        This device runs the accurate AI slowly.
-        <button class="link" id="slow-fast" type="button">Switch to Fast mode</button>
+        <span id="hint-text"></span>
+        <button class="link" id="slow-fast" type="button" hidden></button>
       </p>
     </section>
 
@@ -105,6 +105,7 @@
         <legend>Accuracy</legend>
         <label><input type="radio" name="quality" value="accurate"><span>Accurate</span></label>
         <label><input type="radio" name="quality" value="fast"><span>Fast</span></label>
+        <label><input type="radio" name="quality" value="max"><span>Max</span></label>
       </fieldset>
 
       <details class="settings">

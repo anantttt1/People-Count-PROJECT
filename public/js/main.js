@@ -1,7 +1,7 @@
 // Smart Vision AI - People Counter. Everything runs in this page: camera -> AI (worker) -> tracker -> count.
 // Nothing is sent anywhere and nothing is stored, apart from four display preferences kept in this browser.
 
-import { DEFAULTS, MODELS, INPUT_SIZE, MIN_BOX_HEIGHT_FRAC, SLOW_MS } from './config.js';
+import { DEFAULTS, MODELS, INPUT_SIZE, MIN_BOX_HEIGHT_FRAC, SLOW_MS, FAST_DEVICE_MS } from './config.js';
 import { Preprocessor, parseDetections } from './detector.js';
 import { Tracker } from './tracker.js';
 import { Engine } from './engine.js';
@@ -15,7 +15,7 @@ const el = {
   chip: $('chip'), chipNum: $('chip-num'),
   veil: $('veil'), veilIcon: $('veil-icon'), veilTitle: $('veil-title'), veilText: $('veil-text'), veilBtn: $('veil-btn'),
   loadbar: $('loadbar'), loadbarText: $('loadbar-text'), loadbarFill: $('loadbar-fill'),
-  slowHint: $('slow-hint'), slowFast: $('slow-fast'),
+  slowHint: $('slow-hint'), slowFast: $('slow-fast'), hintText: $('hint-text'),
   count: $('count'), peak: $('peak'), peakReset: $('peak-reset'), speed: $('speed'),
   toggleCam: $('toggle-cam'), switchCam: $('switch-cam'), fullscreen: $('fullscreen'),
   quality: document.querySelectorAll('input[name="quality"]'),
@@ -48,14 +48,13 @@ const S = {
   cameraOn: false, modelReady: false, modelLoading: false, modelError: null, camError: null,
   tracks: [], updatedAt: 0, frameMs: 150, count: -1,
   videoW: 0, videoH: 0, mirror: true, userMirror: null,
-  fps: 0, infMs: 0, samples: [], slowDismissed: false,
+  fps: 0, infMs: 0, samples: [], slowDismissed: false, hint: null,
 };
 let loopToken = 0;
 let modelToken = 0;
 let wake = null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const lowScore = () => Math.max(0.1, settings.confidence - 0.2);
 
 // ---------- UI helpers ----------
 function setStatus(state, text) {
@@ -138,6 +137,16 @@ async function loadModel() {
     if (token !== modelToken || String(err.message) === 'superseded') return;
     S.modelLoading = false; S.modelError = err.message || String(err);
     setLoadbar(null);
+    if (settings.quality === 'max') {
+      // The biggest model can run out of memory on phones: fall back to Accurate instead of showing an error.
+      S.modelError = null;
+      settings.quality = 'accurate';
+      el.quality.forEach((r) => { r.checked = r.value === 'accurate'; });
+      savePrefs();
+      loadModel();
+      setHint('Max mode could not start on this device, so Accurate mode is used instead.');
+      return;
+    }
     showVeil('error', 'The AI could not start', S.modelError, { label: 'Try again', onClick: () => { S.modelError = null; if (S.cameraOn) hideVeil(); loadModel(); } });
   }
   refreshStatus();
@@ -229,7 +238,7 @@ async function runLoop(token) {
       const lb = pre.run(v, v.videoWidth, v.videoHeight, input);
       const res = await engine.infer(input);
       if (token !== loopToken) break;
-      const dets = parseDetections(res.data, res.dims, lb, { minScore: lowScore(), minHeightFrac: MIN_BOX_HEIGHT_FRAC });
+      const dets = parseDetections(res.data, res.dims, lb, { minScore: tracker.opts.lowScore, minHeightFrac: MIN_BOX_HEIGHT_FRAC });
       const out = tracker.update(dets, performance.now());
       failures = 0;
       onResult(out, res.ms, v.videoWidth, v.videoHeight);
@@ -258,15 +267,37 @@ function onResult(out, inferMs, vw, vh) {
   el.speed.textContent = `${S.fps.toFixed(1)} fps · ${Math.round(inferMs)} ms`;
   refreshStatus();
 
-  // Suggest Fast mode when the accurate model is too slow for this device.
+  // Suggest a lighter mode when this device is slow, or the bigger Max mode when it is fast.
   S.samples.push(inferMs);
   if (S.samples.length > 8) S.samples.shift();
-  if (settings.quality === 'accurate' && !S.slowDismissed && S.samples.length >= 6) {
+  if (!S.slowDismissed && S.samples.length >= 6) {
     const sorted = [...S.samples].sort((a, b) => a - b);
-    el.slowHint.hidden = !(sorted[sorted.length >> 1] > SLOW_MS);
-  } else if (settings.quality !== 'accurate') {
-    el.slowHint.hidden = true;
+    const med = sorted[sorted.length >> 1];
+    const q = settings.quality;
+    if (q === 'accurate' && med > SLOW_MS.accurate) setHint('This device runs the accurate AI slowly.', 'Switch to Fast mode', 'fast');
+    else if (q === 'max' && med > SLOW_MS.max) setHint('This device runs Max mode slowly.', 'Switch to Accurate', 'accurate');
+    else if (q === 'accurate' && med < FAST_DEVICE_MS) setHint('This device is fast. Max mode finds even more people correctly.', 'Try Max mode (82 MB download)', 'max');
+    else if (S.hint && S.hint.to) setHint(null);
   }
+}
+
+/** The line under the video: a suggestion with a button (`to` = the mode it switches to) or a plain note. */
+function setHint(text, label = null, to = null) {
+  S.hint = text ? { text, label, to } : null;
+  el.slowHint.hidden = !text;
+  el.hintText.textContent = text || '';
+  el.slowFast.hidden = !label;
+  el.slowFast.textContent = label || '';
+}
+
+/** Changes the quality mode (and loads its model). */
+function switchQuality(q) {
+  if (!MODELS[q] || settings.quality === q) return;
+  settings.quality = q; S.slowDismissed = false;
+  setHint(null);
+  el.quality.forEach((r) => { r.checked = r.value === q; });
+  savePrefs();
+  loadModel();
 }
 
 // ---------- overlay drawing (every screen frame) ----------
@@ -288,23 +319,13 @@ function bindUI() {
   el.switchCam.addEventListener('click', () => startCamera({ switching: true }));
   el.peakReset.addEventListener('click', () => { tracker.peak = tracker.tracks.filter((t) => tracker.isVisible(t)).length; el.peak.textContent = String(tracker.peak); });
 
-  el.quality.forEach((r) => r.addEventListener('change', () => {
-    if (!r.checked || settings.quality === r.value) return;
-    settings.quality = r.value; S.slowDismissed = false; el.slowHint.hidden = true;
-    savePrefs();
-    loadModel();
-  }));
-  el.slowFast.addEventListener('click', () => {
-    el.quality.forEach((r) => { r.checked = r.value === 'fast'; });
-    settings.quality = 'fast'; el.slowHint.hidden = true;
-    savePrefs();
-    loadModel();
-  });
+  el.quality.forEach((r) => r.addEventListener('change', () => { if (r.checked) switchQuality(r.value); }));
+  el.slowFast.addEventListener('click', () => { if (S.hint && S.hint.to) switchQuality(S.hint.to); });
 
   el.confidence.addEventListener('input', () => {
     settings.confidence = Number(el.confidence.value) / 100;
     el.confVal.textContent = `${el.confidence.value}%`;
-    tracker.setThresholds(settings.confidence, lowScore());
+    tracker.setConfidence(settings.confidence);
     savePrefs();
   });
   el.showBoxes.addEventListener('change', () => { settings.boxes = el.showBoxes.checked; savePrefs(); });
@@ -341,7 +362,7 @@ function applySettingsToUI() {
   el.quality.forEach((r) => { r.checked = r.value === settings.quality; });
   el.confidence.value = String(Math.round(settings.confidence * 100));
   el.confVal.textContent = `${el.confidence.value}%`;
-  tracker.setThresholds(settings.confidence, lowScore());
+  tracker.setConfidence(settings.confidence);
   el.showBoxes.checked = !!settings.boxes;
   el.showScore.checked = !!settings.showScore;
   el.mirror.checked = true;

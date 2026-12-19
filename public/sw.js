@@ -3,9 +3,10 @@
    - AI model + runtime (big files): cached the first time they are used, then served from the device.
    - Page loads: network first (so updates arrive), cache if offline.
    Bump VERSION when you change files that must reach users immediately. */
-const VERSION = 'v1';
+const VERSION = 'v2';   // shell (HTML/JS/CSS) version
+const RUNTIME_VERSION = 'v1';   // models + vendor files; keep stable so users do not re-download them
 const SHELL = `sv-shell-${VERSION}`;
-const RUNTIME = `sv-runtime-${VERSION}`;
+const RUNTIME = `sv-runtime-${RUNTIME_VERSION}`;
 
 const SHELL_FILES = [
   '/', '/manifest.webmanifest', '/css/app.css',
