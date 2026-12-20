@@ -17,6 +17,10 @@ Open the page, the camera starts, and it shows **how many people are in view, li
    fast movers are re-matched by distance so nobody is counted twice; duplicate boxes on one person are merged.
 4. The count is **people visible right now**. There are no faces, no identities, only temporary numbers in memory.
 
+**Which mode starts?** The app picks by itself: phones and very weak machines start in **Fast**, laptops/PCs in **Accurate**.
+It then watches its own speed: if Accurate is too slow and you never picked a mode, it switches to Fast (and remembers that for this device);
+if Fast runs smoothly on a phone it offers Accurate; on a fast PC it offers Max. Only a mode you pick yourself is remembered as your choice.
+
 Settings: *Accuracy* (Accurate / Fast / Max), *Minimum confidence* (default 35%), boxes on/off, mirror on/off.
 
 **Limits, honestly:** very small or far away people, people who are mostly hidden, and very dark or blurry scenes can be missed or merged. Best results: whole body in view, decent light, camera not too far away. The model sees a 640 px picture, so in a very wide shot far people become only a few pixels.
@@ -60,8 +64,8 @@ npm start          # http://localhost:3000  (localhost is allowed to use the cam
 ## Tests
 
 ```
-npm test           # 34 Node unit tests: pre/post-processing, tracker, error messages, build + dev-server scripts
-python -m pytest   # 22 browser tests in real Chromium (needs python, playwright, onnxruntime, opencv, numpy)
+npm test           # 40 Node unit tests: pre/post-processing, tracker, error messages, build + dev-server scripts
+python -m pytest   # 25 browser tests in real Chromium (needs python, playwright, onnxruntime, opencv, numpy)
 ```
 
 The browser tests run the real app (camera, worker, tracker, UI, install button, service worker, offline) with a fake camera that plays a photo,

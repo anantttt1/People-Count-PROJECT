@@ -1,7 +1,8 @@
 // Smart Vision AI - People Counter. Everything runs in this page: camera -> AI (worker) -> tracker -> count.
 // Nothing is sent anywhere and nothing is stored, apart from four display preferences kept in this browser.
 
-import { DEFAULTS, MODELS, INPUT_SIZE, MIN_BOX_HEIGHT_FRAC, SLOW_MS, FAST_DEVICE_MS } from './config.js';
+import { DEFAULTS, MODELS, INPUT_SIZE, MIN_BOX_HEIGHT_FRAC, SLOW_MS, FAST_DEVICE_MS, FAST_TO_ACCURATE_MS } from './config.js';
+import { isPhoneLike, pickStartMode, readDevice } from './device.js';
 import { Preprocessor, parseDetections } from './detector.js';
 import { Tracker } from './tracker.js';
 import { Engine } from './engine.js';
@@ -32,6 +33,10 @@ try {
   Object.assign(settings, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
 } catch { /* private mode or blocked storage: defaults are fine */ }
 if (!MODELS[settings.quality]) settings.quality = DEFAULTS.quality;
+// Only a mode the person picked themselves is remembered. Otherwise the device decides: Fast on phones and weak
+// machines, Accurate elsewhere (and the app then adapts to the measured speed).
+const DEVICE = readDevice();
+if (!settings.qualityChosen) settings.quality = settings.slowDevice ? 'fast' : pickStartMode(DEVICE);   // slowDevice: measured slow in an earlier visit
 settings.confidence = Math.min(0.7, Math.max(0.2, Number(settings.confidence) || DEFAULTS.confidence));
 const savePrefs = () => {
   try { localStorage.setItem(PREF_KEY, JSON.stringify(settings)); } catch { /* ignore */ }
@@ -48,7 +53,7 @@ const S = {
   cameraOn: false, modelReady: false, modelLoading: false, modelError: null, camError: null,
   tracks: [], updatedAt: 0, frameMs: 150, count: -1,
   videoW: 0, videoH: 0, mirror: true, userMirror: null,
-  fps: 0, infMs: 0, samples: [], slowDismissed: false, hint: null,
+  fps: 0, infMs: 0, samples: [], slowDismissed: false, hint: null, autoDowngraded: false, maxFailed: false,
 };
 let loopToken = 0;
 let modelToken = 0;
@@ -140,11 +145,11 @@ async function loadModel() {
     if (settings.quality === 'max') {
       // The biggest model can run out of memory on phones: fall back to Accurate instead of showing an error.
       S.modelError = null;
-      settings.quality = 'accurate';
+      settings.quality = 'accurate'; settings.qualityChosen = false; S.maxFailed = true;
       el.quality.forEach((r) => { r.checked = r.value === 'accurate'; });
       savePrefs();
       loadModel();
-      setHint('Max mode could not start on this device, so Accurate mode is used instead.');
+      setHint('Max mode could not start on this device, so Accurate mode is used instead.', null, null, 'note');
       return;
     }
     showVeil('error', 'The AI could not start', S.modelError, { label: 'Try again', onClick: () => { S.modelError = null; if (S.cameraOn) hideVeil(); loadModel(); } });
@@ -267,23 +272,32 @@ function onResult(out, inferMs, vw, vh) {
   el.speed.textContent = `${S.fps.toFixed(1)} fps · ${Math.round(inferMs)} ms`;
   refreshStatus();
 
-  // Suggest a lighter mode when this device is slow, or the bigger Max mode when it is fast.
+  // Adapt to this device: lighter mode when it is slow, a more accurate one when it has speed to spare.
   S.samples.push(inferMs);
   if (S.samples.length > 8) S.samples.shift();
   if (!S.slowDismissed && S.samples.length >= 6) {
     const sorted = [...S.samples].sort((a, b) => a - b);
     const med = sorted[sorted.length >> 1];
     const q = settings.quality;
-    if (q === 'accurate' && med > SLOW_MS.accurate) setHint('This device runs the accurate AI slowly.', 'Switch to Fast mode', 'fast');
-    else if (q === 'max' && med > SLOW_MS.max) setHint('This device runs Max mode slowly.', 'Switch to Accurate', 'accurate');
-    else if (q === 'accurate' && med < FAST_DEVICE_MS) setHint('This device is fast. Max mode finds even more people correctly.', 'Try Max mode (82 MB download)', 'max');
-    else if (S.hint && S.hint.to) setHint(null);
+    const auto = !settings.qualityChosen;   // the person has not picked a mode themselves
+    const phone = isPhoneLike(DEVICE);
+    if (q === 'accurate' && med > SLOW_MS.accurate) {
+      if (auto) {
+        S.autoDowngraded = true;
+        switchQuality('fast', false);
+        settings.slowDevice = true; savePrefs();
+        setHint('This device is slow, so Fast mode was switched on to keep counting smooth.', 'Back to Accurate', 'accurate', 'note');
+      } else setHint('This device runs the accurate AI slowly.', 'Switch to Fast mode', 'fast');
+    } else if (q === 'max' && med > SLOW_MS.max) setHint('This device runs Max mode slowly.', 'Switch to Accurate', 'accurate');
+    else if (q === 'fast' && auto && !S.autoDowngraded && med < FAST_TO_ACCURATE_MS) setHint('This device runs the Fast AI smoothly. Accurate mode finds more people correctly.', 'Switch to Accurate', 'accurate');
+    else if (q === 'accurate' && !phone && !S.maxFailed && med < FAST_DEVICE_MS) setHint('This device is fast. Max mode finds even more people correctly.', 'Try Max mode (82 MB download)', 'max');
+    else if (S.hint && S.hint.kind === 'suggest') setHint(null);
   }
 }
 
 /** The line under the video: a suggestion with a button (`to` = the mode it switches to) or a plain note. */
-function setHint(text, label = null, to = null) {
-  S.hint = text ? { text, label, to } : null;
+function setHint(text, label = null, to = null, kind = 'suggest') {
+  S.hint = text ? { text, label, to, kind } : null;
   el.slowHint.hidden = !text;
   el.hintText.textContent = text || '';
   el.slowFast.hidden = !label;
@@ -291,9 +305,9 @@ function setHint(text, label = null, to = null) {
 }
 
 /** Changes the quality mode (and loads its model). */
-function switchQuality(q) {
+function switchQuality(q, chosen = true) {
   if (!MODELS[q] || settings.quality === q) return;
-  settings.quality = q; S.slowDismissed = false;
+  settings.quality = q; settings.qualityChosen = chosen; if (chosen) settings.slowDevice = false; S.slowDismissed = false;
   setHint(null);
   el.quality.forEach((r) => { r.checked = r.value === q; });
   savePrefs();

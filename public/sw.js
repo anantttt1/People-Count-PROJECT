@@ -11,7 +11,7 @@ const RUNTIME = `sv-runtime-${RUNTIME_VERSION}`;
 const SHELL_FILES = [
   '/', '/manifest.webmanifest', '/css/app.css',
   '/js/main.js', '/js/config.js', '/js/detector.js', '/js/tracker.js', '/js/engine.js',
-  '/js/camera.js', '/js/overlay.js', '/js/pwa.js', '/js/infer.worker.js',
+  '/js/camera.js', '/js/overlay.js', '/js/pwa.js', '/js/device.js', '/js/infer.worker.js',
   '/icons/mark.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   '/fonts/SpaceGrotesk-Variable.woff2', '/fonts/JetBrainsMono-Variable.woff2',
 ];

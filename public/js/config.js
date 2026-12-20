@@ -24,3 +24,6 @@ export const SLOW_MS = { accurate: 900, max: 1600 };
 
 // If the Accurate model runs faster than this (ms), the device can handle Max mode: suggest it.
 export const FAST_DEVICE_MS = 280;
+
+// If the Fast model (measured) runs faster than this (ms) on a device that started in Fast mode, Accurate mode will run fine too: suggest it.
+export const FAST_TO_ACCURATE_MS = 150;

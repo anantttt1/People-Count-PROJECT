@@ -61,7 +61,13 @@ def y4m_from_image(src: Path, dst: Path, frames: int = 30, fps: int = 10) -> Pat
     return dst
 
 
-def launch(pw, y4m=None, fake_ui=True, fake_device=True):
+# Most tests want a known model, so they start with Accurate chosen (the test container has only 2 cores, which the app
+# would otherwise read as a weak machine and start in Fast mode). Tests of the automatic choice pass pin=False.
+PIN_JS = ("try { if (!localStorage.getItem('sv-people-counter-prefs')) "
+          "localStorage.setItem('sv-people-counter-prefs', JSON.stringify({ quality: 'accurate', qualityChosen: true })); } catch (e) {}")
+
+
+def launch(pw, y4m=None, fake_ui=True, fake_device=True, pin=True):
     args = []
     if fake_device:
         args.append("--use-fake-device-for-media-stream")
@@ -69,7 +75,21 @@ def launch(pw, y4m=None, fake_ui=True, fake_device=True):
         args.append("--use-fake-ui-for-media-stream")
     if y4m:
         args.append(f"--use-file-for-fake-video-capture={y4m}")
-    return pw.chromium.launch(args=args)
+    b = pw.chromium.launch(args=args)
+    if pin:
+        orig_ctx, orig_page = b.new_context, b.new_page
+
+        def new_context(*a, **k):
+            c = orig_ctx(*a, **k)
+            c.add_init_script(PIN_JS)
+            return c
+
+        def new_page(*a, **k):
+            p = orig_page(*a, **k)
+            p.context.add_init_script(PIN_JS)
+            return p
+        b.new_context, b.new_page = new_context, new_page
+    return b
 
 
 def watch(page):
@@ -202,6 +222,85 @@ def test_phone_layout_and_no_sideways_scroll(pw, server, clips):
     b.close()
     assert not errors, errors
 
+
+# ----------------------------------------------------------------------------- 2b. the mode is chosen for the device
+def checked_mode(page):
+    return page.evaluate("[...document.querySelectorAll('input[name=quality]')].find(r => r.checked)?.value")
+
+
+def test_phone_starts_in_fast_mode_and_offers_accurate_when_it_is_fast_enough(pw, server, clips):
+    base, _ = server
+    b = launch(pw, clips["bus"], pin=False)
+    ctx = b.new_context(**pw.devices["iPhone 13"])
+    page = ctx.new_page()
+    errors = watch(page)
+    page.goto(base + "/")
+    assert checked_mode(page) == "fast"
+    wait_count(page, 4)
+    page.wait_for_function("document.getElementById('hint-text').textContent.includes('Accurate mode finds more people')", timeout=60000)
+    page.click("#slow-fast")
+    page.wait_for_function("document.getElementById('status-text').textContent.includes('Loading')", timeout=5000)
+    wait_count(page, 4)
+    assert checked_mode(page) == "accurate"
+    page.reload()
+    assert checked_mode(page) == "accurate", "a mode the person picked must be remembered"
+    b.close()
+    assert not errors, errors
+
+
+def test_computer_starts_in_accurate_mode_and_an_explicit_choice_is_remembered(pw, server, clips):
+    base, _ = server
+    b = launch(pw, clips["zidane"], pin=False)
+    ctx = b.new_context(viewport={"width": 1366, "height": 768})
+    ctx.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8, configurable: true })")
+    page = ctx.new_page()
+    errors = watch(page)
+    page.goto(base + "/")
+    assert checked_mode(page) == "accurate"
+    wait_count(page, 2)
+    page.click("label:has(input[value=fast])")
+    wait_count(page, 2)
+    page.reload()
+    assert checked_mode(page) == "fast"
+    b.close()
+    assert not errors, errors
+
+
+def test_old_saved_accurate_setting_does_not_force_accurate_on_a_phone(pw, server, clips):
+    """Earlier versions saved the default mode as if it were a choice; a phone must still get Fast."""
+    base, _ = server
+    b = launch(pw, clips["zidane"], pin=False)
+    ctx = b.new_context(**pw.devices["iPhone 13"])
+    ctx.add_init_script("try { localStorage.setItem('sv-people-counter-prefs', JSON.stringify({ quality: 'accurate', confidence: 0.35 })); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(base + "/")
+    assert checked_mode(page) == "fast"
+    b.close()
+
+
+def test_slow_device_is_switched_to_fast_automatically_and_remembered(pw, server, clips):
+    base, _ = server
+    # pretend the Accurate model (38,291,130 bytes) needs about 1.2 s per detection on this device
+    slow_shim = harness.SHIM.replace(
+        "const res = await fetch('/__infer?model=' + this.len,",
+        "if (this.len === 38291130) await new Promise((r) => setTimeout(r, 1200));\n      const res = await fetch('/__infer?model=' + this.len,")
+    assert slow_shim != harness.SHIM
+    b = launch(pw, clips["zidane"], pin=False)
+    ctx = b.new_context(viewport={"width": 1366, "height": 768})
+    ctx.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8, configurable: true })")
+    page = ctx.new_page()
+    errors = watch(page)
+    page.route("**/vendor/ort/ort.wasm.min.js", lambda r: r.fulfill(status=200, content_type="text/javascript", body=slow_shim,
+                                                                     headers={**harness.COMMON, "Cache-Control": "no-cache"}))
+    page.goto(base + "/")
+    assert checked_mode(page) == "accurate"
+    page.wait_for_function("document.querySelector('input[value=fast]').checked", timeout=90000)
+    page.wait_for_function("document.getElementById('hint-text').textContent.includes('Fast mode was switched on')", timeout=30000)
+    assert page.is_visible("#slow-fast")
+    page.reload()
+    assert checked_mode(page) == "fast", "a device that was measured slow must start in Fast mode next time"
+    b.close()
+    assert not errors, errors
 
 def test_fast_mode_switches_model_and_still_counts(pw, server, clips):
     base, _ = server
